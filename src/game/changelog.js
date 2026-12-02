@@ -5,6 +5,29 @@
 // Każdy język ma tyle samo punktów, w tej samej kolejności. Tylko to, co zauważy gracz – bez spraw deweloperskich.
 export const CHANGELOG = [
   {
+    v: '0.24.0', date: '2026-12-02',
+    pl: [
+      'Nowe tło w menu głównym oraz na ekranach RANKING i OPCJE: zamiast zatrzymanej gry pod spodem spokojny gradient z powoli dryfującymi plamami światła w kolorach wybranej mapy.',
+      'Nowa czcionka w całej grze – czytelniejsza i taka sama na komputerze i na telefonie. Mapy Stare kino, Retro LCD i Zeszyt zostają przy swoich.',
+    ],
+    en: [
+      'A new background in the main menu and on the RANKING and OPTIONS screens: instead of a frozen game underneath, a calm gradient with slowly drifting spots of light in the colours of the chosen map.',
+      'A new font across the whole game – easier to read and the same on computer and phone. The Old Cinema, Retro LCD and Notebook maps keep their own.',
+    ],
+    de: [
+      'Neuer Hintergrund im Hauptmenü und auf den Bildschirmen RANGLISTE und OPTIONEN: Statt eines angehaltenen Spiels darunter siehst du einen ruhigen Farbverlauf mit langsam treibenden Lichtflecken in den Farben der gewählten Karte.',
+      'Neue Schrift im ganzen Spiel – besser lesbar und auf Computer und Handy gleich. Die Karten Altes Kino, Retro-LCD und Schulheft behalten ihre eigene.',
+    ],
+    fr: [
+      'Nouveau fond dans le menu principal et sur les écrans CLASSEMENT et OPTIONS : au lieu d’une partie figée en dessous, un dégradé paisible avec des taches de lumière qui dérivent lentement, aux couleurs de la carte choisie.',
+      'Nouvelle police dans tout le jeu – plus lisible et identique sur ordinateur et sur téléphone. Les cartes Vieux cinéma, LCD rétro et Cahier gardent la leur.',
+    ],
+    es: [
+      'Nuevo fondo en el menú principal y en las pantallas RANKING y OPCIONES: en lugar de una partida congelada debajo, un degradado tranquilo con manchas de luz que flotan despacio en los colores del mapa que elijas.',
+      'Nueva fuente en todo el juego: más legible e igual en el ordenador y en el móvil. Los mapas Cine antiguo, LCD retro y Cuaderno conservan la suya.',
+    ],
+  },
+  {
     v: '0.23.0', date: '2026-11-27',
     pl: [
       'WYŚCIG w pokoju znajomych: w menu głównym, w panelu pokoju, przycisk WYŚCIG (klawisz V). Wybierz czas (2, 3, 5 albo 10 minut) i punktację – NAJLEPSZY BIEG albo SUMA BIEGÓW – a wszyscy z pokoju ścigają się na tej samej wieży. Kto zdobędzie więcej punktów, wygrywa.',

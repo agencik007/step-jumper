@@ -1,6 +1,7 @@
 // Płótno, tekstury, mapy (style graficzne) i pomocnicy rysowania.
 import { H, W } from '../sim';
 import { access, fontSize } from './access.js';
+import { BASE_FONT } from './fonts.js';
 import { hash, reduceMotion } from './util.js';
 
 export const stage = document.getElementById('stage');
@@ -129,7 +130,7 @@ const UI_SKETCH = {
   meterBg: '#e4dcc6', off: '#d9d0b8', offText: '#8a8468', sel: 'rgba(194,65,12,.13)',
   btn: PEN, btnText: '#fffdf4', title: ['#3b6fd4', '#2d55b0', '#1f3a7a'], titleStroke: '#f7f2e4',
 };
-const BASE_FONT = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
+// BASE_FONT – czcionka interfejsu z fonts.js; mapy z własnym stylem (Stare kino, Retro LCD, Zeszyt) mają swoją
 
 export const STYLES = [
   { id: 'ice', name: 'Zamieć', desc: 'mroźna klasyka', world: 'ice', ui: UI_ICE },

@@ -18,6 +18,7 @@ import {
   ARROW_W, CHAR_W, LIST, LIST_BACK, NOTE_FONT, PERIODS, SLIDER_STEPS, UIBOX, bindCell, charX, isTextPage, noteLine, rowBox, sliderBar, slotX,
 } from './layout.js';
 import { BUILD_TAG, VERSION, update } from './update.js';
+import { drawMenuBackdrop } from './backdrop.js';
 import { MATCH_GRACE_MS, MATCH_MINUTES, SCORINGS, live, online } from '../net';
 import { fmtClock } from './race.js';
 import { clamp, easeOutBack, hash, mod, rand, reduceMotion } from './util.js';
@@ -35,13 +36,16 @@ export function render(g) {
     drawMessages(g);
     return;
   }
+  // menu (tytuł, RANKING, OPCJE): własne tło zamiast zatrzymanej sceny gry i HUD-u
+  const menu = g.state === 'title' || g.state === 'board' || g.state === 'settings';
+  const back = menu ? drawMenuBackdrop : drawWorld;
   if (style.pixel && access.fx) {                                  // świat w niskiej rozdzielczości, powiększany bez wygładzania
     const lw = W / style.pixel, lh = H / style.pixel;
     if (lowCanvas.width !== lw) { lowCanvas.width = lw; lowCanvas.height = lh; }
     setCtx(lowCtx);
     ctx.setTransform(1 / style.pixel, 0, 0, 1 / style.pixel, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    drawWorld(g);
+    back(g);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = ditherPattern; ctx.fillRect(0, 0, lw, lh);
     setCtx(mainCtx);
@@ -54,9 +58,9 @@ export function render(g) {
     setCtx(mainCtx);
     ctx.setTransform(mw / W, 0, 0, mh / H, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    drawWorld(g);
+    back(g);
   }
-  drawHud(g);
+  if (!menu) drawHud(g);
   if (g.state === 'title') drawTitle(g);
   else if (g.state === 'pause') drawPause(g);
   else if (g.state === 'over') drawOver(g);
@@ -834,7 +838,7 @@ function keysHint() {
 
 function drawTitle(g) {
   const c = ctx, time = g.t;
-  dim(0.5);
+  dim(0.1);
   const hm = g.hint;
   button(UIBOX.opts, hm === 'keys' ? `${t('title.opts')} · O` : t('title.opts'), { size: 11, glyph: hm === 'pad' ? BTN.X : null });
   button(UIBOX.rank, hm === 'keys' ? `${t('title.rank')} · R` : t('title.rank'), { size: 11, glyph: hm === 'pad' ? BTN.Y : null });
@@ -1063,7 +1067,7 @@ export function netLine(n) {
 
 function drawBoard(g) {
   const c = ctx, b = g.board, kind = b.kind, d = g.boardData, o = g.online, room = g.boardScope === 'room';
-  dim(0.66);
+  dim(0.3);
   text(room ? t('room.boardTitle', { name: o.room.name }) : t('board.title'), W / 2, 34, { size: room ? 24 : 30, color: ui.gold, sw: 6, maxW: 420 });
   if (o.enabled && o.room) {                            // WSZYSCY / POKÓJ – jeden przełącznik, tylko w pokoju znajomych
     const key = (s) => (g.hint === 'keys' ? `${s} · G` : s), pad = g.hint === 'pad';
@@ -1149,7 +1153,7 @@ const KEY_HINTS = { main: 'set.keys', controls: 'ctrl.keys', access: 'set.keys',
 /** Opcje: przewijana lista wierszy (options.js), „Wróć” pod nią, na dole objaśnienie i podpowiedzi. */
 function drawSettings(g) {
   const c = ctx, st = g.settings, items = g.settingsItems, hm = g.hint, cur = g.selItem, sel = hm === 'touch' ? null : cur;
-  dim(0.7);
+  dim(0.4);
   text(t(PAGE_TITLES[st.page]), W / 2, 27, { size: 26, color: ui.gold, sw: 6, maxW: 420 });
   const L = LIST, total = items.contentH, scroll = st.scroll;
   c.save(); c.beginPath(); c.rect(L.x - 6, L.y - 3, L.w + 12, L.h + 6); c.clip();

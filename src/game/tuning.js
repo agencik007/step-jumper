@@ -39,8 +39,8 @@ apply();
 const secs = (v) => (Number.isFinite(v) ? `${v.toFixed(2).replace('.', ',')} s` : 'nigdy');
 
 const CSS = `
-  .tune { position: fixed; z-index: 5; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right));
-    display: flex; flex-direction: column; align-items: flex-end; gap: 6px; color: #e8ecff; font-size: 13px; }
+  .tune { position: fixed; z-index: 5; bottom: max(10px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right));
+    display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 6px; color: #e8ecff; font-size: 13px; }   /* prawy dolny róg, panel otwiera się w górę */
   .tune button { font: inherit; color: inherit; cursor: pointer; border: 1px solid #2c3769; border-radius: 8px;
     background: rgba(20,26,54,.92); padding: 6px 10px; touch-action: manipulation; }
   .tune button:hover, .tune button[aria-pressed="true"] { border-color: #ffe066; }
