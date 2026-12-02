@@ -9,6 +9,7 @@ import { initInput, pollGamepad, tilt, tiltDegrees } from './game/input.js';
 import { initInstall } from './game/install.js';
 import { initSpeech } from './game/speech.js';
 import { initUpdateCheck } from './game/update.js';
+import { fontsReady } from './game/fonts.js';
 
 const game = new Game();
 initSpeech();
@@ -53,7 +54,7 @@ function loop(now) {
   game.frame(dt);
   requestAnimationFrame(loop);
 }
-requestAnimationFrame(loop);
+fontsReady().then(() => requestAnimationFrame(loop));   // pierwsza klatka już we właściwej czcionce
 
 // PWA: service worker daje instalację „jako aplikacja” i działanie offline (tylko po HTTPS / z localhost).
 // W trybie deweloperskim wyłączony, żeby pamięć podręczna nie podawała starych modułów.
