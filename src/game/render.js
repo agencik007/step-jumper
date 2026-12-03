@@ -9,7 +9,7 @@ import {
   FONT, MEDALS, NEON, PEN, PENCILS, STYLES, brickPattern, burst, canvas, ctx, cycle, ditherPattern, hatchPattern, lowCanvas, lowCtx, mainCtx,
   rr, setCtx, setMapFilter, stonePattern, style, text, themeOf, ui, wobblyRect,
 } from './gfx.js';
-import { fmt, fmtLeft, fmtWhen, periodEnd } from './format.js';
+import { fmt, fmtLeft, fmtWhen, periodEnd, fmtDay, fmtHours } from './format.js';
 import { BTN, glyphOf } from './gamepad.js';
 import { drinkAt } from './drinks.js';
 import { t } from './i18n.js';
@@ -521,7 +521,7 @@ function drawHud(g) {
   text(t('hud.floor'), rx, 74, { size: 10, color: ui.label, sw: 0, maxW: 80 });
   text(fmt(g.sim.maxFloor), rx, 94, { size: 20, sw: 3, maxW: 70 });
   text(t('hud.best'), rx, 122, { size: 10, color: ui.label, sw: 0, maxW: 80 });
-  text(fmt(Math.max(g.best.score, g.score)), rx, 141, { size: 15, color: ui.mint, sw: 3, maxW: 70 });
+  text(fmt(Math.max(g.daily ? g.dailyScore() : g.best.score, g.score)), rx, 141, { size: 15, color: ui.mint, sw: 3, maxW: 70 });
   if (sfx.muted) text('🔇', rx, 182, { size: 16, sw: 0 });
 
   // skok przełącznikiem (włączony) albo automatyczny: bohater skacze sam przy każdym lądowaniu
@@ -532,6 +532,7 @@ function drawHud(g) {
   }
 
   if (g.race && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) drawRaceHud(g);
+  if (g.daily && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) drawDailyHud(g);
 
   // wskaźnik przechyłu: kropka pokazuje, jak mocno i w którą stronę gra „czyta” telefon
   if (tilt.active && g.state === 'play') {
@@ -542,6 +543,15 @@ function drawHud(g) {
     c.fillStyle = ui.gold; c.beginPath(); c.arc(bx + tilt.axis * 58, by, 6, 0, 7); c.fill();
     c.strokeStyle = ui.frame; c.lineWidth = 1.5; c.stroke();
   }
+}
+
+/** Bieg na wieży dnia: plakietka z dniem w prawej kolumnie, pod wynikiem. */
+function drawDailyHud(g) {
+  const x = RIGHT + 9, w = WALL - 18, rx = x + w / 2, y = 196;
+  ctx.fillStyle = ui.panel; rr(x, y, w, 44, 10); ctx.fill();
+  ctx.strokeStyle = ui.gold; ctx.lineWidth = 1.5; ctx.stroke();
+  text(t('daily.title'), rx, y + 14, { size: 10, color: ui.gold, sw: 0, weight: 700, maxW: w - 8 });
+  text(fmtDay(g.daily), rx, y + 31, { size: 10, color: ui.text, sw: 0, maxW: w - 8 });
 }
 
 /** WYŚCIG w biegu: zegar do końca wyścigu i tabela (trójka + ja) w prawej kolumnie, pod wynikiem. */
@@ -845,6 +855,7 @@ function drawTitle(g) {
   button(UIBOX.news, hm === 'keys' ? `${t('title.news')} · N` : t('title.news'), { size: 11, glyph: hm === 'pad' ? BTN.LB : null });
   button(UIBOX.rules, hm === 'keys' ? `${t('title.rules')} · H` : t('title.rules'), { size: 11, glyph: hm === 'pad' ? BTN.LT : null });
   button(UIBOX.creator, hm === 'keys' ? `${t('title.creator')} · K` : t('title.creator'), { size: 11, glyph: hm === 'pad' ? BTN.RT : null });
+  if (g.online.enabled) drawDailyButton(g, hm);
   text(`v${VERSION}${BUILD_TAG}`, 10, H - 12, { size: 10, color: ui.label, sw: 3, weight: 700, align: 'left' });   // wersja gry w lewym dolnym rogu
   if (update.available) drawUpdateButton(time, hm);
   drawRoomPanel(g);
@@ -927,6 +938,18 @@ function drawTitle(g) {
   if (g.best.score > 0) text(t('title.best', { score: fmt(g.best.score), floor: fmt(g.best.floor), combo: g.best.combo }), W / 2, 460, { size: 12, color: ui.mint, sw: 3, maxW: 436 });
 }
 
+/** WIEŻA DNIA: pod KREATOREM, z czasem do nowej wieży (północ UTC). */
+function drawDailyButton(g, hm) {
+  const c = ctx, b = UIBOX.daily, cx = b.x + b.w / 2;
+  c.fillStyle = ui.btn; rr(b.x, b.y, b.w, b.h, 9); c.fill();
+  c.strokeStyle = ui.frame; c.lineWidth = 2; rr(b.x, b.y, b.w, b.h, 9); c.stroke();
+  const gw = hm === 'pad' ? padGlyph(BTN.SELECT, b.x + 4, b.y + 14, 14) + 2 : 0;
+  const name = g.dailyBusy ? '…' : hm === 'keys' ? `${t('daily.title')} · E` : t('daily.title');
+  text(name, cx + gw / 2, b.y + 15, { size: 11, color: ui.btnText, sw: 0, weight: 800, maxW: b.w - 8 - gw });
+  const now = g.online.serverNow();
+  text(`⏱ ${fmtHours(periodEnd('tower', now) - now)}`, cx, b.y + 32, { size: 10, color: ui.btnText, sw: 0, maxW: b.w - 8 });
+}
+
 /** PRZEŁADUJ: pulsujący złoty przycisk pod RANKINGIEM, a pod nim wersja czekająca na serwerze. */
 function drawUpdateButton(time, hm) {
   const c = ctx, b = UIBOX.update, glow = reduceMotion ? 0.6 : 0.5 + 0.5 * Math.sin(time * 4);
@@ -966,6 +989,7 @@ function drawOver(g) {
   c.save(); c.globalAlpha = k; c.translate(0, (1 - easeOutBack(k)) * -40);
   const race = g.race;
   text(t(g.raceCut ? 'race.timeUp' : 'over.title'), W / 2, race ? 92 : 100, { size: g.raceCut ? 44 : 50, color: ui.warn, sw: 8, maxW: 430 });
+  if (g.daily) text(`${t('daily.title')} · ${fmtDay(g.daily)}`, W / 2, 131, { size: 13, color: ui.gold, sw: 4, maxW: 430 });
   if (race) {
     const line = g.raceCut && g.raceCutCombo ? t('race.timeUpCombo', { floors: g.raceCutCombo })
       : race.over ? t('race.ended') : t('race.left', { time: fmtClock(race.left) });
@@ -973,7 +997,8 @@ function drawOver(g) {
   }
   panel(170, 142, 300, 170);
   const rows = [[t('over.score'), g.score, ui.gold], [t('over.floor'), g.sim.maxFloor, ui.text], [t('over.combo'), g.sim.bestCombo, ui.text],
-    race ? [t(race.info.scoring === 'sum' ? 'race.inRaceSum' : 'race.inRace'), race.mine?.score ?? 0, ui.mint] : [t('over.best'), g.best.score, ui.mint]];
+    race ? [t(race.info.scoring === 'sum' ? 'race.inRaceSum' : 'race.inRace'), race.mine?.score ?? 0, ui.mint] 
+      : g.daily ? [t('daily.best'), g.dailyScore(), ui.mint] : [t('over.best'), g.best.score, ui.mint]];
   rows.forEach(([l, v, col], i) => {
     text(l, 196, 172 + i * 36, { size: 15, color: ui.label, align: 'left', sw: 0, weight: 600, maxW: 180 });
     text(fmt(v), 444, 172 + i * 36, { size: i ? 20 : 26, color: col, align: 'right', sw: 0 });
@@ -1057,13 +1082,23 @@ export function netLine(n) {
     case 'sending': return [t('net.sending'), ui.hint];
     case 'verified':
       if (n.match) return [t('race.net', { score: fmt(n.match.score), place: n.match.place ?? '–' }), ui.mint];   // bieg z wyścigu
+      if (n.daily) {                                                                                             // bieg z wieży dnia
+        const d = n.daily;
+        const gap = d.above == null ? '' : `   ·   ${t('daily.gap', { rank: d.rank - 1, points: fmt(Math.max(1, d.above - d.best)) })}`;
+        return [t('daily.net', { rank: d.rank, total: d.total }) + gap, ui.mint];
+      }
       return [t('net.verified', n.ranks), ui.mint];
     case 'queued': return [t('net.queued'), ui.hint];
-    case 'rejected': return [t(n.reason === 'match_closed' ? 'race.lost' : 'net.rejected'), ui.warn];
+    case 'rejected': return [t(n.reason === 'match_closed' ? 'race.lost' : n.reason === 'day_closed' ? 'daily.lost' : 'net.rejected'), ui.warn];
     case 'unranked': return [t(`net.${n.reason}`), ui.label];
     default: return null;
   }
 }
+
+/** Klucze tekstów rankingu zależne od zakładki: pusta tabela i linijka o zamknięciu. */
+export const boardEmpty = (kind) => (kind === 'day' ? 'board.emptyDay' : kind === 'tower' ? 'board.emptyTower'
+  : kind === 'lasttower' ? 'board.emptyLastTower' : 'board.empty');
+export const boardEnds = (kind) => (kind === 'day' ? 'board.endsDay' : kind === 'tower' ? 'board.endsTower' : 'board.endsWeek');
 
 function drawBoard(g) {
   const c = ctx, b = g.board, kind = b.kind, d = g.boardData, o = g.online, room = g.boardScope === 'room';
@@ -1073,7 +1108,8 @@ function drawBoard(g) {
     const key = (s) => (g.hint === 'keys' ? `${s} · G` : s), pad = g.hint === 'pad';
     segmented(UIBOX.scope, key(t('board.world')), key(t('board.room')), room ? 1 : 0, [pad && room ? BTN.Y : null, pad && !room ? BTN.Y : null]);
   }
-  PERIODS.forEach((k, i) => button(UIBOX.tab(i), t(`period.${k}`), { accent: k === kind, size: 12 }));
+  PERIODS.forEach((k, i) => button(UIBOX.tab(i), t(`period.${k}`), { accent: k === kind || (k === 'tower' && g.towerBoard), size: 12 }));
+  if (g.towerBoard) segmented(UIBOX.towerDay, t('period.day'), t('daily.yesterday'), kind === 'tower' ? 0 : 1);
 
   const L = UIBOX.list;
   panel(L.x, L.y, L.w, L.h);
@@ -1081,7 +1117,7 @@ function drawBoard(g) {
   if (!o.enabled) msg(t('board.off'));
   else if (!d) msg(t('board.loading'));
   else if (!d.top) msg(t('board.noConn'));
-  else if (!d.top.entries.length) msg(t(kind === 'day' ? 'board.emptyDay' : 'board.empty'));
+  else if (!d.top.entries.length) msg(t(boardEmpty(kind)));
   else {
     const head = { size: 10, color: ui.label, sw: 0 };
     text('#', L.x + 36, L.y + 16, { ...head, align: 'right' });
@@ -1126,7 +1162,8 @@ function drawBoard(g) {
   }
 
   const end = periodEnd(kind);                          // dzień i tydzień: kiedy ranking się zamyka – w czasie gracza
-  if (end && o.enabled) text(t(kind === 'day' ? 'board.endsDay' : 'board.endsWeek', { when: fmtWhen(end), left: fmtLeft(end) }), W / 2, L.y + L.h - 11, { size: 10, color: ui.label, sw: 0, weight: 700, maxW: L.w - 20 });
+  const foot = end ? t(boardEnds(kind), { when: fmtWhen(end), left: fmtLeft(end) }) : kind === 'lasttower' ? t('board.lastTower') : '';
+  if (foot && o.enabled) text(foot, W / 2, L.y + L.h - 11, { size: 10, color: ui.label, sw: 0, weight: 700, maxW: L.w - 20 });
 
   if (o.enabled && d?.top) {
     const me = d.me?.entries.find((e) => e.me);

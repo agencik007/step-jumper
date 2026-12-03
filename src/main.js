@@ -24,12 +24,12 @@ initUpdateCheck();                     // nowa wersja na serwerze → przycisk P
 online.init().then(async () => {
   online.flush(); game.syncLive();
   // wyniki zeszłego tygodnia zawsze pytają serwer (bilety nie – zapas może być pełny), więc potem wiadomo, czy odpowiada
-  await Promise.all([online.refill(), game.loadLastWeek()]);
+  await Promise.all([online.refill(), online.refillDaily(), game.loadLastWeek()]);
   game.promptNick();                   // gracz bez nicku: okienko nicku od razu po uruchomieniu
 });
 // pokój na żywo tylko z kartą na wierzchu: w tle gracza i tak nie ma, a połączenie kosztuje
 document.addEventListener('visibilitychange', () => game.syncLive());
-addEventListener('online', () => { online.refill(); online.flush(); });
+addEventListener('online', () => { online.refill(); online.refillDaily(); online.flush(); });
 // serwer jeszcze na starszej wersji symulacji (trwa wdrożenie): co minutę sprawdzamy, czy już go zaktualizowano
 setInterval(() => { if (online.serverBehind) online.refill(); }, 60_000);
 if (import.meta.env.DEV) {             // suwaki fizyki lotu – tylko deweloperski podgląd, w buildzie produkcyjnym ich nie ma

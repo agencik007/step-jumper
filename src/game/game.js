@@ -19,21 +19,21 @@ import { LANGS, detectLang, lang, setLang, t } from './i18n.js';
 import {
   CONTROLS, DEAD_STEPS, JUMP_MODES, OPTS_DEFAULT, SENS_MAX, TILT_ZERO_MAX, binds, ctrl, hintMode, input, isTouch, loadBinds, opts, resetBinds, setBind, setControl, tilt, touchAxis,
 } from './input.js';
-import { ARROW_W, CHAR_W, LIST, LIST_BACK, LIVE_ROWS, NOTE_FONT, PERIODS, UIBOX, bindCell, charX, inBox, isTextPage, rowBox, sliderBar, sliderValueAt, slotX } from './layout.js';
+import { ARROW_W, BOARD_KINDS, CHAR_W, LIST, LIST_BACK, LIVE_ROWS, NOTE_FONT, PERIODS, UIBOX, bindCell, charX, inBox, isTextPage, rowBox, sliderBar, sliderValueAt, slotX } from './layout.js';
 import { nickOpen, openNick } from './nickform.js';
 import { openRoom, roomOpen } from './roomform.js';
 import { buildNews, buildPages, buildRules, selectable } from './options.js';
 import { loadPads, mirrorPads, resetPads, savedPads } from './padlayout.js';
 import { render } from './render.js';
 import { announce, speakFrame, speakStatus } from './speech.js';
-import { fmt } from './format.js';
+import { fmt, fmtDay } from './format.js';
 import { keepAwake } from './wake.js';
 import { power, setPowerMode } from './power.js';
 import { Race } from './race.js';
 import { reloadForUpdate, update } from './update.js';
 import { clamp, loadJSON, mod, rand, reduceMotion, saveJSON } from './util.js';
 
-const STORE = 'stepjumper.best.v1', PREFS = 'stepjumper.prefs.v1', WEEK = 'stepjumper.week.v1';
+const STORE = 'stepjumper.best.v1', PREFS = 'stepjumper.prefs.v1', WEEK = 'stepjumper.week.v1', DAILY = 'stepjumper.daily.v1';
 
 /** Tryb DEV: ?crown=1|2|3 w adresie zakłada koronę bez rankingu – do oglądania efektów nagrody. */
 const DEV_CROWN = import.meta.env.DEV ? clamp(Number(new URLSearchParams(location.search).get('crown')) | 0, 0, 3) || null : null;
@@ -46,6 +46,7 @@ const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const CHAR_ARM = 3;                      // s – „⬇ POSTAĆ”: tyle czeka na drugie dotknięcie (potwierdzenie)
 const BOARD_TTL = 30;                    // s – tyle samo serwer trzyma ranking w cache
 const RACE_CHECK = 15;                   // s – co tyle gra pyta serwer o wyścig w pokoju (gdy zaproszenie nie doszło na żywo)
+const DAILY_CHECK = 60;                  // s – co tyle na ekranie tytułowym gra dopełnia zapas biletów na wieżę dnia
 const RACE_OVER_WAIT = 3;                // s – po końcu czasu ekran końca biegu, potem liczenie wyników
 /** Numer miejsca własnej postaci na ekranie tytułowym (za pięcioma wbudowanymi). */
 export const CUSTOM = CHARS.length;
@@ -123,6 +124,11 @@ export class Game {
     this.raceCheckT = -Infinity;
     this.raceCut = false;                // ostatni bieg ucięty zegarem wyścigu
     this.raceCutCombo = 0;               // i ile pięter trwającego combo zaliczył koniec czasu
+    // WIEŻA DNIA: dzień wieży trwającego (albo właśnie skończonego) biegu, null – zwykły bieg; mój najlepszy wynik na niej
+    this.daily = null;
+    this.dailyBest = loadJSON(DAILY, { day: null, score: 0 });
+    this.dailyBusy = false;              // czekamy na bilet
+    this.dailyCheckT = -Infinity;
     this.reset();
     this.state = 'title';
   }
@@ -268,6 +274,7 @@ export class Game {
   start() {
     if (nickOpen() || creatorOpen()) return;
     if (this.race) { this.startRaceRun(); return; }        // w wyścigu: kolejny bieg na wieży wyścigu
+    if (this.daily) { this.startDaily(); return; }         // po biegu na wieży dnia: jeszcze raz na niej
     if (this.state === 'title' && this.needsNick) { this.askNick(); return; }
     // wieża z biletu rankingu (ziarno od serwera); bez biletu – losowa wieża i bieg poza rankingiem
     this.ticket = this.officialTune ? online.takeTicket() : null;
@@ -276,7 +283,41 @@ export class Game {
     if (this.tier) this.say(t(`crown.${this.tier}`), t('crown.sub', { rank: this.tier }), 'gold', 2);
     sfx.music.reset();
   }
+  /** WIEŻA DNIA (przycisk na ekranie tytułowym, klawisz E, SELECT na padzie): bieg na dzisiejszej, wspólnej wieży. */
+  async startDaily() {
+    if (this.dailyBusy || this.race || nickOpen() || creatorOpen() || roomOpen()) return;
+    if (this.state !== 'title' && this.state !== 'over') return;
+    const fail = (key) => { sfx.pick(); this.say(t(key), t(`${key}Sub`), 'warn', 2.6); };
+    if (!online.enabled) return fail('daily.off');
+    if (!this.officialTune) return fail('daily.tuned');
+    if (this.state === 'title' && this.needsNick) { this.askNick(() => this.startDaily()); return; }
+    const from = this.state;
+    this.dailyBusy = true;
+    const ticket = await online.dailyTicket();
+    this.dailyBusy = false;
+    if (this.state !== from || this.race) return;           // gracz w międzyczasie poszedł gdzie indziej
+    if (!ticket) return fail(online.outdated ? 'daily.outdated' : 'daily.offline');
+    this.ticket = ticket; this.daily = ticket.day;
+    this.reset(ticket.seed); this.state = 'play';
+    this.tier = this.crown;
+    this.say(t('daily.title'), fmtDay(ticket.day), 'gold', 2);
+    sfx.music.reset();
+  }
+  /** Na ekranie tytułowym: dopełnia zapas biletów na wieżę (także po północy, gdy przyszła nowa). */
+  dailyCheck() {
+    if (this.state !== 'title' || !online.enabled || this.t - this.dailyCheckT < DAILY_CHECK) return;
+    this.dailyCheckT = this.t;
+    online.refillDaily();
+  }
+  /** Mój najlepszy wynik na wieży danego dnia (0 – jeszcze nic). */
+  dailyScore(day = this.daily) { return this.dailyBest.day === day ? this.dailyBest.score : 0; }
+  saveDailyBest(day, value) {
+    if (day < (this.dailyBest.day ?? '')) return;           // spóźniona odpowiedź o wczorajszej wieży
+    this.dailyBest = { day, score: Math.max(this.dailyScore(day), value) };
+    saveJSON(DAILY, this.dailyBest);
+  }
   toTitle() {
+    this.daily = null;
     this.race = null;                                    // wyjście do menu = wyjście z wyścigu (wrócić można przyciskiem WYŚCIG)
     this.reset(); this.state = 'title';
     if (this.recapPending) this.openRecap();
@@ -317,7 +358,7 @@ export class Game {
     const mark = Math.floor(this.sim.maxFloor / LIVE_FLOOR_EVERY);
     if (mark <= this.liveMark) return;
     this.liveMark = mark;
-    if (this.ticket) live.event('floor', mark * LIVE_FLOOR_EVERY);
+    if (this.ticket && !this.daily) live.event('floor', mark * LIVE_FLOOR_EVERY);
   }
   liveStatus() {
     if (this.state === 'play' || this.state === 'pause') live.setStatus('play', this.sim.maxFloor, this.score);
@@ -386,6 +427,7 @@ export class Game {
   joinRace(info) {
     sfx.pick();
     this.raceInvite = null;
+    this.daily = null;
     const r = this.race = new Race(info);
     r.prefetch();
     r.refresh(this.t, 0);
@@ -508,11 +550,18 @@ export class Game {
     if (this.state === 'board') this.loadBoard(true);
     live.stop(); this.syncLive();                          // połączenie z nowym pokojem (albo żadnym)
   }
+  /** Zakładka rankingu: abs – numer dotkniętej zakładki, inaczej krok ← → (po dzisiejszej wieży wczorajsza). */
   boardTab(d, abs = false) {
-    const i = abs ? d : mod(PERIODS.indexOf(this.board.kind) + d, PERIODS.length);
-    if (PERIODS[i] === this.board.kind) return;
-    this.board.kind = PERIODS[i]; this.board.sel = -1; sfx.pick(); this.loadBoard();
+    const kind = abs ? PERIODS[d] : BOARD_KINDS[mod(BOARD_KINDS.indexOf(this.board.kind) + d, BOARD_KINDS.length)];
+    if (abs && kind === 'tower' && this.towerBoard) return;   // zakładka WIEŻA jest już otwarta
+    this.boardKind(kind);
   }
+  boardKind(kind) {
+    if (kind === this.board.kind) return;
+    this.board.kind = kind; this.board.sel = -1; sfx.pick(); this.loadBoard();
+  }
+  /** Czy otwarta jest zakładka wieży dnia (dzisiejszej albo wczorajszej). */
+  get towerBoard() { return this.board.kind === 'tower' || this.board.kind === 'lasttower'; }
   /** Strzałki / pad w rankingu: wybór wiersza 1–3 z powtórką (−1 = żaden). */
   boardMove(d) {
     const rows = (this.boardData?.top?.entries ?? []).filter((e) => e.rank <= 3 && (e.replay || e.skin)).map((e) => e.rank - 1);
@@ -658,10 +707,10 @@ export class Game {
    */
   promptNick() {
     if (this.state !== 'title' || !this.needsNick || !online.reachable || nickOpen() || creatorOpen() || roomOpen()) return;
-    this.askNick(false);
+    this.askNick(null);
   }
   /** Formularz nicku (wymagany); startAfter – po zapisaniu od razu bieg. Anuluj = zostajemy na ekranie tytułowym. */
-  askNick(startAfter = true) {
+  askNick(then = () => this.start()) {
     sfx.pick();
     openNick('', async (nick) => {
       const r = await online.setNick(nick);
@@ -671,7 +720,7 @@ export class Game {
       this.board.at = {};
       // sam pad nie napisze nicku: B (anuluj) = gramy teraz bez nicku, a zapytamy przy następnym uruchomieniu
       if (!saved && this.hint === 'pad') this.nickLater = true;
-      if (startAfter && (saved || this.nickLater) && this.state === 'title') this.start();
+      if (then && (saved || this.nickLater) && this.state === 'title') then();
       else if (this.recapPending && this.state === 'title') this.openRecap();   // podsumowanie tygodnia czekało na okienko
       if (saved) { live.stop(); this.syncLive(); }
     }, { required: true, pad: this.hint === 'pad' });
@@ -899,6 +948,7 @@ export class Game {
       else if (inBox(x, y, UIBOX.news)) this.openNews();
       else if (inBox(x, y, UIBOX.rules)) this.openRules();
       else if (inBox(x, y, UIBOX.creator)) this.openCreator();
+      else if (online.enabled && inBox(x, y, UIBOX.daily)) this.startDaily();
       else if (update.available && inBox(x, y, UIBOX.update)) this.reloadGame();
       else if ((isTouch || ctrl.mode !== 'buttons') && inBox(x, y, UIBOX.ctrl)) this.openSettings('controls');
     } else if (this.state === 'board') {
@@ -906,6 +956,8 @@ export class Game {
       const S = UIBOX.scope;                             // WSZYSCY / POKÓJ: górna i dolna połowa przełącznika
       if (inBox(x, y, S)) return this.boardScopeSet(y < S.y + S.h / 2 ? 'world' : 'room');
       for (let i = 0; i < PERIODS.length; i++) if (inBox(x, y, UIBOX.tab(i))) return this.boardTab(i, true);
+      const D = UIBOX.towerDay;                          // wieża: DZIŚ / WCZORAJ, górna i dolna połowa przełącznika
+      if (this.towerBoard && inBox(x, y, D)) return this.boardKind(y < D.y + D.h / 2 ? 'tower' : 'lasttower');
       const top = this.boardData?.top?.entries ?? [];
       for (let i = 0; i < 3; i++) if (top[i]?.skin && inBox(x, y, UIBOX.boardChar(i))) return this.loadBoardChar(top[i]);   // „⬇ POSTAĆ”
       for (let i = 0; i < 3; i++) if (inBox(x, y, UIBOX.boardRow(i))) return this.boardReplay(i + 1);
@@ -990,9 +1042,11 @@ export class Game {
     this.state = 'over'; this.overT = 0; this.msgs = [];
     sfx.over();
     const b = this.best, s = this.sim;
-    // bieg z wyścigu nie jest rekordem gracza – jak w rankingu, liczy się tylko w tabeli wyścigu
-    this.newBest = !this.race && this.score > b.score && this.score > 0;
-    if (!this.race) {
+    // bieg z wyścigu i z wieży dnia nie jest rekordem gracza – jak w rankingu, liczy się tylko w swojej tabeli
+    const own = !this.race && !this.daily;
+    this.newBest = own && this.score > b.score && this.score > 0;
+    if (this.daily) this.saveDailyBest(this.daily, this.score);
+    if (own) {
       b.score = Math.max(b.score, this.score);
       b.floor = Math.max(b.floor, s.maxFloor);
       b.combo = Math.max(b.combo, s.bestCombo);
@@ -1034,6 +1088,7 @@ export class Game {
       .catch(() => ({ status: 'queued' }))
       .then((r) => {
         if (this.net?.runId === ticket.runId) this.net = { ...r, runId: ticket.runId };
+        if (r.status === 'verified' && r.daily) this.saveDailyBest(r.daily.day, r.daily.best);   // także z innego urządzenia
         if (r.status === 'verified' && r.match) race?.applyMine(r.match);   // mój wynik w tabeli wyścigu
         else this.board.at = {};         // ranking się zmienił
       });
@@ -1066,7 +1121,7 @@ export class Game {
         const ti = TIERS.findIndex((min) => e.floors >= min);
         const label = ti >= 0 ? t(`tier.${TIERS[ti]}`) : t('msg.combo');
         this.say(label, t('msg.comboSub', { floors: e.floors, points: e.points }), 'gold', 1.8);
-        if (this.ticket && e.floors >= LIVE_COMBO) live.event('combo', e.floors);   // duże combo – znajomi z pokoju też się dowiedzą
+        if (this.ticket && !this.daily && e.floors >= LIVE_COMBO) live.event('combo', e.floors);   // duże combo – znajomi z pokoju też się dowiedzą
         sfx.combo(TIERS.length - 1 - ti);
         this.buzz(30);
         break;
@@ -1208,6 +1263,7 @@ export class Game {
     const edge = input.takeEdge();
     const camBefore = this.sim.camY;
     this.raceCheck();
+    this.dailyCheck();
     if (this.state === 'title') { if (edge) this.start(); }
     else if (this.state === 'pause') {
       if (this.raceCutDue) this.raceTimeUp();            // zegar wyścigu nie staje w pauzie

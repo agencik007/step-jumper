@@ -33,14 +33,29 @@ export function isPeriodKind(s: string): s is PeriodKind {
   return s === 'all' || s === 'week' || s === 'day';
 }
 
-/** Rankingi, które da się obejrzeć: okresy, do których trafiają wyniki, oraz zamknięty już poprzedni tydzień. */
-export type BoardKind = PeriodKind | 'lastweek';
+/** Rankingi, które da się obejrzeć: okresy wyników, zamknięty poprzedni tydzień i wieża dnia (dzisiejsza i wczorajsza). */
+export type BoardKind = PeriodKind | 'lastweek' | 'tower' | 'lasttower';
 
 export function isBoardKind(s: string): s is BoardKind {
-  return isPeriodKind(s) || s === 'lastweek';
+  return isPeriodKind(s) || s === 'lastweek' || s === 'tower' || s === 'lasttower';
 }
 
-/** Klucz okresu rankingu; 'lastweek' to tydzień ISO sprzed 7 dni. */
+/** Klucz okresu rankingu; 'lastweek' to tydzień ISO sprzed 7 dni, 'lasttower' – wczorajsza wieża dnia. */
 export function boardKey(kind: BoardKind, ms: number): string {
+  if (kind === 'tower') return towerKey(ms);
+  if (kind === 'lasttower') return towerKey(ms - DAY);
   return kind === 'lastweek' ? weekKey(ms - 7 * DAY) : periodKey(kind, ms);
 }
+
+// ───────────────────────── wieża dnia ─────────────────────────
+
+/** Tyle po północy UTC serwer przyjmuje jeszcze biegi z poprzedniej wieży; potem jej tabela się nie zmienia. */
+export const DAILY_GRACE_MS = 3_600_000;
+/** Dzień wieży, np. '2026-11-18' (UTC). */
+export const towerDay = (ms: number): string => dayKey(ms).slice(2);
+/** Okres rankingu wieży dnia, np. 'T:2026-11-18'. */
+export const towerKey = (ms: number): string => `T:${towerDay(ms)}`;
+/** Północ UTC, o której kończy się dany dzień (i zaczyna następna wieża). */
+export const dayEnd = (day: string): number => Date.parse(`${day}T00:00:00Z`) + DAY;
+/** Wieża zamknięta: nie przyjmie już żadnego biegu, więc można pokazać powtórki. */
+export const dayClosed = (day: string, ms: number): boolean => ms > dayEnd(day) + DAILY_GRACE_MS;

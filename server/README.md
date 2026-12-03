@@ -40,10 +40,10 @@ Uwierzytelnianie: `Authorization: Bearer <playerId>.<sekret>` (token z `POST /v1
 | `GET /v1/me` | moje konto | `{playerId, nick, createdAt, room: {name} \| null}` |
 | `PATCH /v1/me` `{nick}` | nick 3–16 znaków, unikalny bez względu na wielkość liter | `{nick}` · `400 nick_length/nick_chars/nick_blocked` · `409 nick_taken` |
 | `DELETE /v1/me` | usuwa konto, biegi i wyniki | `204` |
-| `POST /v1/runs` `{simVersion, mode?, match?}` | bilet: ziarno wieży; maks. 180/h, nadmiar ponad 5 niewykorzystanych przepada. `mode: "match"` + `match` – bilet na bieg w wyścigu (wieża wyścigu, `maxTicks` do jego końca; nadmiar ponad 2 niewykorzystane przepada) | `201 {runId, seed, simVersion, chunkTicks}` (wyścig: także `match, maxTicks, startsAt, endsAt, now`) · `409 update_required` · `403 banned` · `429 too_many_runs` · `404 match_not_found` · `409 match_over` |
+| `POST /v1/runs` `{simVersion, mode?, match?}` | bilet: ziarno wieży; maks. 180/h, nadmiar ponad 5 niewykorzystanych przepada. `mode: "match"` + `match` – bilet na bieg w wyścigu (wieża wyścigu, `maxTicks` do jego końca; nadmiar ponad 2 niewykorzystane przepada). `mode: "daily"` – bilet na dzisiejszą wieżę dnia (wspólne ziarno; nadmiar ponad 6 niewykorzystanych przepada) | `201 {runId, seed, simVersion, chunkTicks}` (wyścig: także `match, maxTicks, startsAt, endsAt, now`; wieża dnia: `day, endsAt, now`) · `409 update_required` · `403 banned` · `429 too_many_runs` · `404 match_not_found` · `409 match_over` |
 | `PUT /v1/runs/:id/chunks/:seq[?end=time]` (binarnie, `encodeInputs`) | porcja zapisu: dokładnie `chunkTicks` kroków, krótsza tylko ostatnia (kończąca grę). `?end=time` – ostatnia porcja biegu z wyścigu uciętego zegarem: może być krótsza, a serwer kończy bieg `timeUp` (combo zaliczone); najwcześniej 3 s przed końcem wyścigu | `{nextSeq, ticks, over}` · powtórka: `{nextSeq, duplicate: true}` · `409 seq` · `413` · `422 rejected` |
-| `POST /v1/runs/:id/finish` `{score, char, skin?, style?, control?, appVersion?}` | zatwierdzenie; `skin` – skrót SHA-256 paczki własnej postaci (tylko z `char: "custom"`). Bieg z wyścigu nie trafia do rankingu (`bests`) i nie zostaje z niego powtórka | `{status: "verified", score, floor, combo, ticks, improved, ranks, needSkin?}` (`needSkin` – bieg wszedł do trójki, a serwer nie ma tej paczki); wyścig: `{status, score, floor, combo, ticks, match: {id, score, runs, place}}` · `422 rejected` |
-| `GET /v1/leaderboards/:okres?limit=50` | `all` / `week` / `day` / `lastweek` (zamknięty poprzedni tydzień), cache 30 s | `{period, entries: [{rank, nick, tag, score, floor, combo, char, country, replay?, skin?}]}` (bez nicku gra pokazuje „Gracz {tag}”; `replay` – identyfikator powtórki, `skin` – skrót paczki własnej postaci, oba tylko miejsca 1–3) |
+| `POST /v1/runs/:id/finish` `{score, char, skin?, style?, control?, appVersion?}` | zatwierdzenie; `skin` – skrót SHA-256 paczki własnej postaci (tylko z `char: "custom"`). Bieg z wyścigu nie trafia do rankingu (`bests`) i nie zostaje z niego powtórka | `{status: "verified", score, floor, combo, ticks, improved, ranks, needSkin?}` (`needSkin` – bieg wszedł do trójki, a serwer nie ma tej paczki); wyścig: `{status, score, floor, combo, ticks, match: {id, score, runs, place}}`; wieża dnia: `{…, daily: {day, improved, rank, total, best, above}, needSkin?}` · `422 rejected` |
+| `GET /v1/leaderboards/:okres?limit=50` | `all` / `week` / `day` / `lastweek` (zamknięty poprzedni tydzień) / `tower` / `lasttower` (wieża dnia; `replay` dopiero po zamknięciu dnia), cache 30 s | `{period, entries: [{rank, nick, tag, score, floor, combo, char, country, replay?, skin?}]}` (bez nicku gra pokazuje „Gracz {tag}”; `replay` – identyfikator powtórki, `skin` – skrót paczki własnej postaci, oba tylko miejsca 1–3) |
 | `GET /v1/leaderboards/:okres/me` | moje miejsce ± 5 sąsiadów | `{period, rank, entries: [... , me]}` |
 | `GET /v1/replays/:id` | powtórka biegu z rankingu, cache 1 dzień | `{runId, seed, simVersion, ticks, score, floor, combo, char, style, nick, tag, finishedAt, skin?, chunks: [base64 encodeInputs]}` · `404` |
 | `PUT /v1/skins/:hash` (binarnie, ZIP do 1,5 MB) | paczka własnej postaci; tylko gdy skrót SHA-256 zgadza się z zawartością, a wynik gracza rozegrany tą postacią wszedł do najlepszej trójki (zapisane w `bests.skin_ok` – można wysłać także później) | `201 {hash}` · `400 bad_skin/hash_mismatch` · `403 not_needed` · `413` |
@@ -62,10 +62,20 @@ Powody odrzucenia biegu (`reason`): `corrupt`, `empty_chunk`, `chunk_too_long`, 
 `not_over`, `score_mismatch`, `too_fast` (bieg krótszy w czasie rzeczywistym niż liczba kroków / 120; w wyścigu czas liczy się
 najwcześniej od 3 s przed startem), `sim_version`, `too_long`
 (także bieg z wyścigu dłuższy niż `maxTicks`), `cut_early` (ucięcie zegarem przed końcem wyścigu), `match_closed` (bieg z wyścigu
-zatwierdzany po czasie na wysyłkę albo przez gracza, który nie jest już w pokoju wyścigu).
+zatwierdzany po czasie na wysyłkę albo przez gracza, który nie jest już w pokoju wyścigu), `day_closed` (bieg z wieży dnia
+zatwierdzany później niż godzinę po północy UTC), `copy` (inny gracz ma już na tej wieży bieg z tym samym wynikiem
+i liczbą kroków).
 
 `M = {id, scoring, minutes, startsAt, endsAt, by: {nick, tag}}` – czasy w ms od epoki, w zegarze serwera (`now` w odpowiedzi
 pozwala grze ustawić swój zegar wyścigu).
+
+### Wieża dnia
+
+Jedno ziarno na dobę UTC (tabela `daily_towers`, migracja 0007) – losuje je pierwsza prośba o bilet. Biegi to wiersze
+`runs` z `mode = 'daily'` i `day`; najlepsze wyniki leżą w `bests` pod okresem `T:RRRR-MM-DD`. Bieg liczy się do wieży
+z dnia biletu i jest przyjmowany do godziny po północy (`DAILY_GRACE_MS`, `src/periods.ts`). Dopóki dzień nie jest
+zamknięty, ranking nie podaje powtórek, a `GET /v1/replays/:id` odpowiada `404`. Sprzątanie zostawia dzisiejszą
+i wczorajszą wieżę. Wynik nie trafia do pokoju na żywo.
 
 ### Wyścig w pokoju
 

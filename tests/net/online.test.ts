@@ -1,9 +1,10 @@
 // Klient rankingu (src/net/online.ts) przeciw prawdziwemu serwerowi z lokalną bazą D1.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { MemoryStore, Online, TICKET_RESERVE } from '../../src/net/online';
+import { DAILY_RESERVE, MemoryStore, Online, TICKET_RESERVE } from '../../src/net/online';
 import type { Ticket } from '../../src/net/online';
 import { SIM_VERSION, createState, packInput, score, step, timeUp } from '../../src/sim';
 import { MATCH_GRACE_MS } from '../../server/src/match';
+import { DAILY_GRACE_MS, dayEnd } from '../../server/src/periods';
 import { sha256hex } from '../../server/src/auth';
 import { idleThen, momentumPilot } from '../helpers';
 import { playRun, startServer } from '../server/harness';
@@ -449,5 +450,90 @@ describe('wyścig w pokoju', () => {
     expect(await o.currentMatch()).toBeUndefined();
     expect(await o.matchTicket('x')).toBeNull();
     expect(await o.matchResults('x')).toBeNull();
+  });
+});
+
+describe('wieża dnia', () => {
+  const END = dayEnd('2026-11-18');
+
+  test('bilet na wieżę dnia i wynik w jej tabeli', async () => {
+    const o = await ready();
+    const t = (await o.dailyTicket())!;
+    expect(t).toMatchObject({ day: '2026-11-18', endsAt: END });
+    const r = await o.submit(play(t));
+    expect(r).toMatchObject({ status: 'verified', daily: { day: '2026-11-18', rank: 1, total: 1 } });
+    expect((await o.leaderboard('tower'))!.entries).toHaveLength(1);
+  });
+
+  test('zapas przeżywa brak sieci i ponowne uruchomienie', async () => {
+    const store = new MemoryStore();
+    const a = client(store); await a.init(); await a.refillDaily();
+    expect(a.dailyTickets).toBe(DAILY_RESERVE);
+    net.down = true;
+    const b = client(store); await b.init();
+    expect(await b.dailyTicket()).not.toBeNull();
+    expect(await b.dailyTicket()).not.toBeNull();
+    expect(await b.dailyTicket()).toBeNull();
+  });
+
+  test('po północy UTC wczorajsze bilety przepadają i przychodzi nowa wieża', async () => {
+    const o = await ready();
+    await o.refillDaily();
+    srv.clock.now = END + 1000;
+    expect(o.dailyTickets).toBe(0);
+    expect((await o.dailyTicket())!.day).toBe('2026-11-19');
+  });
+
+  test('bieg czekający w kolejce dłużej niż godzinę po północy przepada', async () => {
+    const o = await ready();
+    const run = play((await o.dailyTicket())!);
+    net.down = true;
+    expect(await o.submit(run)).toEqual({ status: 'queued' });
+    const seen: unknown[] = [];
+    o.onResult = (r) => seen.push(r);
+    srv.clock.now = END + DAILY_GRACE_MS + 1000;
+    net.down = false;
+    await o.flush();
+    expect(seen).toEqual([{ status: 'rejected', reason: 'day_closed' }]);
+    expect(o.pending).toBe(0);
+  });
+
+  test('równoczesne uzupełnianie obu zapasów zakłada jedno konto', async () => {
+    const o = client(); await o.init();
+    await Promise.all([o.refill(), o.refillDaily()]);
+    expect(await rows('SELECT id FROM players')).toHaveLength(1);
+  });
+
+  test('usunięcie danych i utrata konta czyszczą bilety dzienne', async () => {
+    const store = new MemoryStore();
+    const o = client(store); await o.init(); await o.refillDaily();
+    expect(await o.deleteData()).toBe(true);
+    expect(o.dailyTickets).toBe(0);
+    const b = client(store); await b.init();
+    expect(b.dailyTickets).toBe(0);
+    await b.refillDaily();
+    await srv.reset();                       // konto znika z serwera
+    await b.around('tower');
+    expect(b.dailyTickets).toBe(0);
+  });
+
+  test('uzupełnienie zapasu w trakcie biegu nie unieważnia biletu, na którym się gra', async () => {
+    const o = await ready();
+    const refill = async () => { srv.clock.now += 1000; await o.refillDaily(); };   // każdy bilet ma inny czas wydania
+    await refill();
+    srv.clock.now += 1000;
+    const a = (await o.dailyTicket())!;
+    await refill();
+    srv.clock.now += 1000;
+    const b = (await o.dailyTicket())!;
+    await refill();
+    expect(await o.submit(play(a, 1))).toMatchObject({ status: 'verified' });
+    expect(await o.submit(play(b, 2))).toMatchObject({ status: 'verified' });
+  });
+
+  test('bez wyłączonego rankingu nie ma wieży dnia', async () => {
+    const o = await ready();
+    await o.setEnabled(false);
+    expect(await o.dailyTicket()).toBeNull();
   });
 });

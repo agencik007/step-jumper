@@ -17,9 +17,19 @@ const DAY = 86_400_000;
  */
 export function periodEnd(kind, now = Date.now()) {
   const d = new Date(now), y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
-  if (kind === 'day') return Date.UTC(y, m, day + 1);
+  if (kind === 'day' || kind === 'tower') return Date.UTC(y, m, day + 1);
   if (kind === 'week') return Date.UTC(y, m, day - ((d.getUTCDay() + 6) % 7) + 7);
   return null;
+}
+
+/** Dzień wieży ('2026-12-03', UTC) słowami: „3 grudnia”, „December 3”. */
+export function fmtDay(day) {
+  return new Intl.DateTimeFormat(lang(), { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.parse(`${day}T00:00:00Z`));
+}
+/** Czas do nowej wieży: „11 h 48 min” (skróty jednostek są takie same we wszystkich językach gry). */
+export function fmtHours(ms) {
+  const min = Math.max(0, Math.ceil(ms / 60_000));
+  return `${Math.floor(min / 60)} h ${min % 60} min`;
 }
 
 /** Chwila zamknięcia w czasie gracza (np. „pon., 24 lis, 01:00”). */
