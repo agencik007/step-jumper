@@ -13,7 +13,7 @@ const MIGRATIONS = import.meta.glob<string>('../../server/migrations/*.sql', { q
 
 /** Rozdziela plik migracji na pojedyncze polecenia SQL (komentarze „--” do końca linii). */
 export function sqlStatements(sql: string): string[] {
-  return sql.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n').split(';').map((s) => s.trim()).filter(Boolean);
+  return sql.split(/\r?\n/).map((l) => l.replace(/--.*$/, '')).join('\n').split(';').map((s) => s.trim()).filter(Boolean);
 }
 
 export const START = Date.parse('2026-11-18T12:00:00Z');

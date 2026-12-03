@@ -207,7 +207,8 @@ describe('wynik dla znajomych na żywo (zdarzenie „score”)', () => {
   test('rekord dnia idzie do pokoju; wyprzedzeni w tygodniu są wymienieni', async () => {
     const a = await player('Ala'), b = await player('Bartek'), c = await player('Celina');
     await create(a, 'Ekipa'); await join(b, 'Ekipa'); await join(c, 'Ekipa');
-    const kb = await best('Bartek', 1, 1), kc = await best('Celina', 1e9, 1e9);
+    // wieża jest losowa i bieg bywa wart 0 punktów, więc „słabszy” wynik Bartka to -1
+    const kb = await best('Bartek', -1, -1), kc = await best('Celina', 1e9, 1e9);
     const score = await playAndSubmit(a, 1);
     expect(srv.roomEvents).toHaveLength(1);
     const { room, msg } = srv.roomEvents[0];
@@ -222,7 +223,7 @@ describe('wynik dla znajomych na żywo (zdarzenie „score”)', () => {
   test('rekord pokoju: lepszy od najlepszych wyników wszystkich w pokoju', async () => {
     const a = await player('Ala'), b = await player('Bartek');
     await create(a, 'Ekipa'); await join(b, 'Ekipa');
-    await best('Bartek', 1, 1);
+    await best('Bartek', -1, -1);
     await playAndSubmit(a, 1);
     expect(srv.roomEvents[0].msg).toMatchObject({ best: true, roomBest: true });
   });

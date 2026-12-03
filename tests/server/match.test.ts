@@ -157,6 +157,7 @@ describe('bilety i biegi wyścigu', () => {
     const early = await send(a, t.data.runId, run);
     expect(early.data).toEqual({ error: 'rejected', reason: 'cut_early' });
 
+    srv.clock.now = m.startsAt;                          // bilet z całym czasem wyścigu – combo na losowej wieży bywa dopiero po kilku sekundach
     const t2 = await ticket(a, m.id);
     srv.clock.now = m.endsAt;
     const run2 = race(t2.data.seed, ps, cutAt);
@@ -208,6 +209,7 @@ describe('tabela wyścigu', () => {
     srv.clock.now = m.endsAt;
     for (const { who, token, ps, t } of plays) {
       const run = race(t.data.seed, ps, 15 * TICK_RATE);
+      srv.clock.now += 1;                                  // kolejność wysłania rozstrzyga remisy (wieża losowa – zdarzają się)
       const r = await send(token, t.data.runId, run);
       expect(r.status).toBe(200);
       scores[who].push(run.score);
@@ -220,7 +222,7 @@ describe('tabela wyścigu', () => {
     const live = await results(b, m.id);
     expect(live.data.final).toBe(false);
     const bestA = Math.max(...scores.a), bestB = scores.b[0];
-    const order = bestA > bestB ? ['Ala', 'Bartek'] : ['Bartek', 'Ala'];
+    const order = bestB > bestA ? ['Bartek', 'Ala'] : ['Ala', 'Bartek'];   // remis: Ala wysłała wcześniej
     expect(live.data.entries.map((e: any) => e.nick)).toEqual(order);
     expect(live.data.entries.find((e: any) => e.nick === 'Ala')).toMatchObject({ score: bestA, runs: 2 });
     expect(live.data.entries.find((e: any) => e.nick === 'Bartek')).toMatchObject({ score: bestB, runs: 1, me: true });

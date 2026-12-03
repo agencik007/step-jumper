@@ -141,7 +141,14 @@ describe('wysyłka i weryfikacja biegu', () => {
   test('bieg zagrany na innej wieży niż wydana jest odrzucany', async () => {
     const token = await srv.newPlayer();
     const { runId, seed } = await srv.newRun(token);
-    const run = playRun(seed ^ 1, momentumPilot(1));
+    // krótki bieg bywa taki sam na obu wieżach (wieże są losowe) – bierzemy taki, który na wydanej przebiega inaczej
+    const differs = (r: ReturnType<typeof playRun>) => {
+      const s = runReplay(seed, r.ticks);
+      return !s.over || s.tick !== r.ticks.length || score(s) !== r.score;
+    };
+    let run = playRun(seed ^ 1, momentumPilot(1));
+    for (let k = 2; !differs(run) && k < 100; k++) run = playRun(seed ^ k, momentumPilot(1));
+    expect(differs(run)).toBe(true);
     const r = await srv.submit(token, runId, run);
     expect(r.status).toBe(422);
   });
