@@ -131,6 +131,9 @@ Bez sieci gra działa normalnie: bieg bez biletu jest poza rankingiem, a wynik b
   (RANKING → WIEŻA, DZIŚ / WCZORAJ) – nie do DZIŚ / TYDZIEŃ / OGÓŁEM ani do rekordu. Bieg przyjmowany do godziny po północy;
   dopiero potem widać powtórki trójki (wcześniej dałoby się skopiować zapis lidera), a bieg o tym samym wyniku w tym samym
   kroku co cudzy serwer odrzuca jako kopię. Gra trzyma 2 bilety w zapasie na brak sieci.
+- **Duch na wieży dnia**: obok gracza biegnie półprzezroczysta postać najlepszego dziś *innego* gracza (nick, miejsce,
+  wygląd; lider widzi więc miejsce #2), ze znacznikiem, gdy jest poza ekranem, i wizytówką w prawej kolumnie. Gra dostaje
+  tylko tor ruchu (`server/src/track.ts`), nie zapis sterowania. Przełącznik: OPCJE → Duch na wieży dnia.
 - **Powtórki**: wiersze 1–3 w rankingu (dotknięcie albo klawisze 1–3) odtwarzają bieg tego gracza na jego wieży, postaci
   i mapie – start / pauza (Spacja, P), stop (S), tempo 1× / 2× / 4× (← →), wyjście (Esc), na końcu ekran „KONIEC POWTÓRKI”.
 - **Podsumowanie tygodnia**: po zamknięciu tygodnia, przy pierwszym uruchomieniu gra raz pokazuje podium najlepszej trójki

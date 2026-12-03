@@ -45,6 +45,7 @@ Uwierzytelnianie: `Authorization: Bearer <playerId>.<sekret>` (token z `POST /v1
 | `POST /v1/runs/:id/finish` `{score, char, skin?, style?, control?, appVersion?}` | zatwierdzenie; `skin` – skrót SHA-256 paczki własnej postaci (tylko z `char: "custom"`). Bieg z wyścigu nie trafia do rankingu (`bests`) i nie zostaje z niego powtórka | `{status: "verified", score, floor, combo, ticks, improved, ranks, needSkin?}` (`needSkin` – bieg wszedł do trójki, a serwer nie ma tej paczki); wyścig: `{status, score, floor, combo, ticks, match: {id, score, runs, place}}`; wieża dnia: `{…, daily: {day, improved, rank, total, best, above}, needSkin?}` · `422 rejected` |
 | `GET /v1/leaderboards/:okres?limit=50` | `all` / `week` / `day` / `lastweek` (zamknięty poprzedni tydzień) / `tower` / `lasttower` (wieża dnia; `replay` dopiero po zamknięciu dnia), cache 30 s | `{period, entries: [{rank, nick, tag, score, floor, combo, char, country, replay?, skin?}]}` (bez nicku gra pokazuje „Gracz {tag}”; `replay` – identyfikator powtórki, `skin` – skrót paczki własnej postaci, oba tylko miejsca 1–3) |
 | `GET /v1/leaderboards/:okres/me` | moje miejsce ± 5 sąsiadów | `{period, rank, entries: [... , me]}` |
+| `GET /v1/daily/ghost` (z tokenem) | duch na wieży dnia: najlepszy dziś inny gracz z nagranym torem (z 5 z góry tabeli) – bez zapisu sterowania | `{day, ghost: null \| {rank, nick, tag, score, floor, combo, char, country, skin?, ticks, every, track: [base64]}}` |
 | `GET /v1/replays/:id` | powtórka biegu z rankingu, cache 1 dzień | `{runId, seed, simVersion, ticks, score, floor, combo, char, style, nick, tag, finishedAt, skin?, chunks: [base64 encodeInputs]}` · `404` |
 | `PUT /v1/skins/:hash` (binarnie, ZIP do 1,5 MB) | paczka własnej postaci; tylko gdy skrót SHA-256 zgadza się z zawartością, a wynik gracza rozegrany tą postacią wszedł do najlepszej trójki (zapisane w `bests.skin_ok` – można wysłać także później) | `201 {hash}` · `400 bad_skin/hash_mismatch` · `403 not_needed` · `413` |
 | `GET /v1/skins/:hash` | pobranie paczki postaci (ZIP), cache na zawsze (zawartość pod skrótem się nie zmienia) | `200 application/zip` · `404` |
@@ -76,6 +77,13 @@ Jedno ziarno na dobę UTC (tabela `daily_towers`, migracja 0007) – losuje je p
 z dnia biletu i jest przyjmowany do godziny po północy (`DAILY_GRACE_MS`, `src/periods.ts`). Dopóki dzień nie jest
 zamknięty, ranking nie podaje powtórek, a `GET /v1/replays/:id` odpowiada `404`. Sprzątanie zostawia dzisiejszą
 i wczorajszą wieżę. Wynik nie trafia do pokoju na żywo.
+
+**Tor i odcisk toru** (`src/track.ts`, migracja 0008): przy weryfikacji porcji biegu z wieży powstają próbki położenia
+bohatera co 4 kroki (`run_chunks.track`, od razu w base64 – kodowanie przy podawaniu ducha przekraczałoby limit procesora) i skrót kolejnych lądowań (piętro, krok liczony od pierwszego skoku).
+`daily_prints` (klucz: dzień i skrót) pamięta pierwszego właściciela; ten sam tor od innego gracza to `copy` – także
+z dodaną na starcie bezczynnością i przy jednoczesnej wysyłce. Własne powtórzenie jest dozwolone, a bieg o mniej niż
+5 lądowaniach nie ma odcisku. Ducha da się obejrzeć w ciągu dnia: z toru program mógłby odtworzyć sterowanie, więc
+odcisk odrzuca wierną kopię, ale nie bieg o innym choć jednym lądowaniu.
 
 ### Wyścig w pokoju
 

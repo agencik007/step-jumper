@@ -11,6 +11,11 @@ import { DAILY_GRACE_MS, weekKey } from '../../server/src/periods';
 import { MATCH_GRACE_MS } from '../../server/src/match';
 
 const DAY = 86_400_000;
+/** Rywal do narysowania jako duch (GET /v1/daily/ghost); track – próbki dla ghostAt (server/src/track.ts). */
+export interface Ghost {
+  day: string; rank: number; nick: string | null; tag: string; char: string; skin: string | null; score: number; floor: number;
+  ticks: number; every: number; track: Uint8Array;
+}
 export const TICKET_RESERVE = 3;
 /** Serwer kasuje niewykorzystane bilety po 7 dniach – klient wyrzuca je dzień wcześniej. */
 export const TICKET_MAX_AGE = 6 * DAY;
@@ -281,6 +286,24 @@ export class Online {
       const data = new Uint8Array(await r.arrayBuffer());
       if (data.length > MAX_SKIN_BYTES) return null;
       return (await sha256hex(data)) === hash ? data : null;
+    } catch { return null; }
+  }
+
+  /** Duch na dzisiejszej wieży dnia: najlepszy inny gracz i jego tor; null bez konta, sieci albo rywala. */
+  async ghost(): Promise<Ghost | null> {
+    if (!this.enabled || !this.account) return null;
+    try {
+      const r = await this.req('GET', '/v1/daily/ghost', { auth: true });
+      const g = r.status === 200 ? r.data.ghost : null;
+      if (!g) return null;
+      const parts = (g.track as string[]).map(fromB64);
+      const track = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+      let at = 0;
+      for (const x of parts) { track.set(x, at); at += x.length; }
+      return {
+        day: r.data.day, rank: g.rank, nick: g.nick ?? null, tag: g.tag, char: g.char, score: g.score, floor: g.floor,
+        ticks: g.ticks, every: g.every, track, skin: typeof g.skin === 'string' && HASH_RE.test(g.skin) ? g.skin : null,
+      };
     } catch { return null; }
   }
 

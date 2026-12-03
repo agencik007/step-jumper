@@ -125,7 +125,8 @@ function describe(g) {
       ['daily', g.online.enabled ? t('sr.daily') : ''],
       ['update', update.available ? t('sr.update', { v: update.available }) : ''], ['live', roomLine(g)]];
   }
-  if (s === 'play') return [['screen', t('sr.play')]];
+  const ghost = ['ghost', g.ghost ? t('sr.ghost', { name: g.ghostName, rank: g.ghost.rank, score: fmt(g.ghost.score) }) : ''];
+  if (s === 'play') return [['screen', t('sr.play')], ghost];
   if (s === 'pause') return [['screen', `${t('pause.title')}. ${t('pause.resume', { key: binds.key.pause.filter(Boolean).map(keyLabel).join(' / ') || '—' })}. ${t('pause.menu')}`]];
   if (s === 'over' && g.race) {
     const sim = g.sim, r = g.race;

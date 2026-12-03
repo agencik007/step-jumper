@@ -2,7 +2,7 @@
 // Reguły rozgrywki są w src/sim – tutaj tylko podajemy im wejście i reagujemy na zdarzenia.
 import {
   AXIS_MAX, DEFAULT_TUNE, H, HURRY_EVERY, HW, InputRecorder, MAX_HURRIES, LEFT, NARROW_MAX, RIGHT, SIM_VERSION, SLOW_TIME, STEP, createState, encodeInputs,
-  narrowLevel, packInput, runReplay, score, stateHash, step, timeUp, unpackAxis, unpackJump,
+  narrowLevel, packInput, runReplay, score, stateHash, W, step, timeUp, unpackAxis, unpackJump,
 } from '../sim';
 import { MATCH_MINUTES, SCORINGS, live, online } from '../net';
 import { LIVE_COMBO, LIVE_FLOOR_EVERY } from '../net/live';
@@ -27,6 +27,7 @@ import { loadPads, mirrorPads, resetPads, savedPads } from './padlayout.js';
 import { render } from './render.js';
 import { announce, speakFrame, speakStatus } from './speech.js';
 import { fmt, fmtDay } from './format.js';
+import { ghostAt, trackStart } from '../../server/src/track';
 import { keepAwake } from './wake.js';
 import { power, setPowerMode } from './power.js';
 import { Race } from './race.js';
@@ -129,6 +130,7 @@ export class Game {
     this.dailyBest = loadJSON(DAILY, { day: null, score: 0 });
     this.dailyBusy = false;              // czekamy na bilet
     this.dailyCheckT = -Infinity;
+    this.ghostOn = prefs.ghost !== false; // OPCJE → Duch na wieży dnia
     this.reset();
     this.state = 'title';
   }
@@ -143,7 +145,7 @@ export class Game {
     saveJSON(PREFS, {
       char: this.charIdx, style: this.styleIdx, control: ctrl.mode, tiltSens: tilt.sens, tiltZero: tilt.zero, sound: !sfx.muted, fxVol: sfx.fxVol, musicVol: sfx.musicVol,
       vibrate: haptics.level, lefty: this.lefty, lang: lang(), jumpMode: opts.jump, stickDead: opts.stickDead, padDead: opts.padDead,
-      pads: savedPads(), keys: binds.key, padKeys: binds.pad, keyNames: binds.names, access: { ...access }, power: power.mode, custom: this.customId, feed: this.feedOn,
+      pads: savedPads(), keys: binds.key, padKeys: binds.pad, keyNames: binds.names, access: { ...access }, power: power.mode, custom: this.customId, feed: this.feedOn, ghost: this.ghostOn,
     });
   }
 
@@ -240,6 +242,8 @@ export class Game {
 
   reset(seed = newSeed(), tune = this.tune) {
     this.sim = createState(seed, tune);
+    this.ghost = null;                   // duch rywala (tylko wieża dnia; loadGhost)
+    this.moveTick = null;                // krok, w którym mój bohater ruszył – od niego biegnie duch
     this.rec.reset();
     this.retuned = false;                // suwak ruszony w trakcie biegu – takiego biegu nie da się odtworzyć z zapisu
     this.fx = { angle: 0, squash: 0, runPhase: 0 };   // stan czysto wizualny bohatera
@@ -302,7 +306,29 @@ export class Game {
     this.tier = this.crown;
     this.say(t('daily.title'), fmtDay(ticket.day), 'gold', 2);
     sfx.music.reset();
+    this.loadGhost(ticket.day);
   }
+  // ── duch na wieży dnia: tor najlepszego dziś innego gracza ──
+  /** Dociąga ducha w tle; jego położenie wynika z kroku mojego biegu, więc spóźniona odpowiedź niczego nie rozsynchronizuje. */
+  async loadGhost(day) {
+    if (!this.ghostOn) return;
+    const sim = this.sim, ghost = await online.ghost();
+    if (!ghost || ghost.day !== day || this.sim !== sim || !this.ghostOn) return;
+    this.ghost = { ...ghost, start: trackStart(ghost.track, ghost.every) };
+    if (ghost.skin) this.remoteSkin(ghost.skin);
+  }
+  /** Gdzie jest teraz duch (null – brak ducha albo jego bieg już się skończył). */
+  get ghostHero() {
+    const g = this.ghost;
+    return g ? ghostAt(g.track, g.ticks, g.start + (this.moveTick === null ? 0 : this.sim.tick - this.moveTick), g.every) : null;
+  }
+  get ghostName() { return this.ghost.nick ?? t('board.player', { tag: this.ghost.tag }); }
+  /** Wygląd ducha: jego własna postać, gdy paczka już się pobrała, inaczej wbudowana. */
+  get ghostChar() {
+    const g = this.ghost;
+    return (g.skin && this.remoteReady(g.skin)) || Math.max(0, CHARS.findIndex((c) => c.id === g.char));
+  }
+  toggleGhost() { this.ghostOn = !this.ghostOn; if (!this.ghostOn) this.ghost = null; this.savePrefs(); sfx.pick(); }
   /** Na ekranie tytułowym: dopełnia zapas biletów na wieżę (także po północy, gdy przyszła nowa). */
   dailyCheck() {
     if (this.state !== 'title' || !online.enabled || this.t - this.dailyCheckT < DAILY_CHECK) return;
@@ -1017,7 +1043,7 @@ export class Game {
     resetPads(); resetBinds('key'); resetBinds('pad'); setControl('buttons');
     loadAccess(null);
     sfx.muted = false; sfx.fxVol = sfx.musicVol = VOL_STEPS; sfx.applyVolume();
-    haptics.level = 2; this.setLefty(false); setPowerMode('auto'); this.feedOn = true;
+    haptics.level = 2; this.setLefty(false); setPowerMode('auto'); this.feedOn = true; this.ghostOn = true;
     this.settings.note = 'set.resetAllDone';
     this.savePrefs(); sfx.pick();
   }
@@ -1228,6 +1254,7 @@ export class Game {
     const wasGrounded = h.onFloor >= 0;
     this.events.length = 0;
     step(s, unpackAxis(packed), unpackJump(packed), this.events);
+    if (this.moveTick === null && (h.x !== W / 2 || h.y !== 0)) this.moveTick = s.tick - 1;
     for (const e of this.events) this.onEvent(e);
 
     if (wasGrounded) fx.runPhase += Math.abs(h.vx) * dt * 0.085;

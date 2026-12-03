@@ -5,6 +5,29 @@
 // Każdy język ma tyle samo punktów, w tej samej kolejności. Tylko to, co zauważy gracz – bez spraw deweloperskich.
 export const CHANGELOG = [
   {
+    v: '0.26.0', date: '2026-12-03',
+    pl: [
+      'DUCH na WIEŻY DNIA: obok ciebie biegnie półprzezroczysta postać najlepszego dziś gracza, z nickiem i miejscem. Gdy to ty prowadzisz, widzisz gracza z miejsca 2.',
+      'Gdy duch ucieknie poza ekran, znacznik pokaże, o ile pięter jest wyżej lub niżej. Ducha wyłączysz w OPCJACH (Duch na wieży dnia).',
+    ],
+    en: [
+      'GHOST on the DAILY TOWER: a see-through figure of today’s best player runs beside you, with their nickname and place. When you are the leader, you see the player in place 2.',
+      'When the ghost leaves the screen, a marker shows how many floors it is above or below. Turn the ghost off in OPTIONS (Daily tower ghost).',
+    ],
+    de: [
+      'GEIST im TAGESTURM: Neben dir läuft eine durchscheinende Figur der heute besten Person, mit Nick und Platz. Führst du selbst, siehst du Platz 2.',
+      'Ist der Geist außerhalb des Bildschirms, zeigt eine Marke, wie viele Etagen er höher oder tiefer ist. Ausschalten kannst du ihn in den OPTIONEN (Geist im Tagesturm).',
+    ],
+    fr: [
+      'FANTÔME sur la TOUR DU JOUR : la silhouette transparente du meilleur joueur du jour court à vos côtés, avec son pseudo et sa place. Si vous menez, vous voyez la place 2.',
+      'Quand le fantôme sort de l’écran, un repère indique combien d’étages il a d’avance ou de retard. Désactivez-le dans les OPTIONS (Fantôme de la tour du jour).',
+    ],
+    es: [
+      'FANTASMA en la TORRE DEL DÍA: a tu lado corre la figura translúcida de la mejor persona de hoy, con su apodo y su puesto. Si vas en cabeza, ves el puesto 2.',
+      'Cuando el fantasma sale de la pantalla, una marca indica cuántos pisos está por encima o por debajo. Desactívalo en OPCIONES (Fantasma de la torre del día).',
+    ],
+  },
+  {
     v: '0.25.0', date: '2026-12-03',
     pl: [
       'WIEŻA DNIA: nowy przycisk pod KREATOREM (klawisz E, SELECT na padzie). Przez całą dobę wszyscy grają na tej samej wieży, prób jest bez limitu, a liczy się najlepszy wynik.',

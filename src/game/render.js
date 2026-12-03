@@ -104,6 +104,8 @@ function drawWorld(g) {
     c.fillStyle = glow; c.fillRect(h.x - 46, h.y - 72, 92, 92);
   }
   if (access.assist) drawAssist(g, h);
+  const ghost = g.ghostHero;
+  if (ghost) drawGhost(g, ghost);                    // pod bohaterem: duch niczego mi nie zasłania
   drawHero(h, g.fx, g.t, g.heroIdx);
   if (g.tier && ['play', 'pause', 'over', 'replay'].includes(g.state)) drawCrown(h.x, h.y - 70 + (reduceMotion ? 0 : Math.sin(g.t * 3) * 2), g.tier, g.t, 1, -h.vx / 4000);
   c.restore();
@@ -161,6 +163,61 @@ function drawAssist(g, h) {
     c.restore();
     return;
   }
+}
+
+// ── duch na wieży dnia ──
+const GHOST_BOX = 120, GHOST_K = 3;                  // bufor na ducha: bok w px gry i jego rozdzielczość
+let ghostCanvas = null;
+const STILL_FX = { angle: 0, squash: 0, runPhase: 0 };
+
+/** Półprzezroczysta postać rywala z podpisem „#1 nick” (i koroną trójki). Rysowana przez bufor, żeby nie prześwitywała sama przez siebie. */
+function drawGhost(g, h) {
+  if (!ghostCanvas) { ghostCanvas = document.createElement('canvas'); ghostCanvas.width = ghostCanvas.height = GHOST_BOX * GHOST_K; }
+  const buf = ghostCanvas.getContext('2d'), prev = ctx, rank = g.ghost.rank;
+  buf.setTransform(1, 0, 0, 1, 0, 0); buf.clearRect(0, 0, ghostCanvas.width, ghostCanvas.height);
+  buf.setTransform(GHOST_K, 0, 0, GHOST_K, 0, 0);
+  const fx = { angle: h.spin && !reduceMotion ? (g.sim.tick / 120) * 15 : 0, squash: 0, runPhase: h.x * 0.085 };
+  setCtx(buf);
+  try { drawHero({ ...h, x: GHOST_BOX / 2, y: GHOST_BOX - 24 }, fx, g.t, g.ghostChar); } finally { setCtx(prev); }
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.drawImage(ghostCanvas, h.x - GHOST_BOX / 2, h.y - GHOST_BOX + 24, GHOST_BOX, GHOST_BOX);
+  ctx.restore();
+  if (rank <= 3) drawCrown(h.x, h.y - 66, rank, g.t, 0.8);
+  ghostTag(`#${rank} ${g.ghostName}`, h.x, h.y - (rank <= 3 ? 90 : 72));
+}
+
+/** Plakietka z podpisem ducha, trzymana w polu gry. */
+function ghostTag(label, x, y) {
+  const c = ctx, w = Math.min(160, 14 + label.length * 6.6), cx = clamp(x, LEFT + w / 2 + 4, RIGHT - w / 2 - 4);
+  c.save();
+  c.globalAlpha = 0.88;
+  c.fillStyle = ui.panel; rr(cx - w / 2, y - 9, w, 18, 9); c.fill();
+  c.strokeStyle = ui.mint; c.lineWidth = 1.2; c.stroke();
+  c.restore();
+  text(label, cx, y, { size: 11, color: ui.mint, sw: 0, weight: 700, maxW: w - 10 });
+}
+
+/** Duch poza ekranem: znacznik przy górnej albo dolnej krawędzi z różnicą pięter. */
+function drawGhostMarker(g) {
+  const h = g.ghostHero;
+  if (!h) return;
+  const y = h.y - g.sim.camY, above = y < 20;
+  if (!above && y < H + 40) return;
+  const diff = Math.round(-h.y / GAP) - Math.round(-g.sim.hero.y / GAP);
+  ghostTag(`${above ? '▲' : '▼'} #${g.ghost.rank} ${g.ghostName}  ${diff > 0 ? `+${diff}` : diff}`, h.x, above ? 16 : H - 16);
+}
+
+/** Wizytówka rywala w prawej kolumnie: kto to, jak wygląda, które ma miejsce i ile zdobył. */
+function drawGhostCard(g) {
+  const x = RIGHT + 9, w = WALL - 18, rx = x + w / 2, y = 246, gh = g.ghost;
+  ctx.fillStyle = ui.panel; rr(x, y, w, 126, 10); ctx.fill();
+  ctx.strokeStyle = ui.mint; ctx.lineWidth = 1.5; ctx.stroke();
+  text(t('ghost.title'), rx, y + 13, { size: 10, color: ui.mint, sw: 0, weight: 700, maxW: w - 8 });
+  drawHero({ x: rx, y: y + 78, vx: 0, vy: 0, face: -1, onFloor: 0, spin: false }, STILL_FX, g.t, g.ghostChar);
+  text(g.ghostName, rx, y + 91, { size: 11, color: ui.text, sw: 0, weight: 800, maxW: w - 6 });
+  text(`#${gh.rank} · ${fmt(gh.score)}`, rx, y + 105, { size: 10, color: ui.gold, sw: 0, weight: 700, maxW: w - 6 });
+  text(g.ghostHero ? t('ghost.floor', { floor: fmt(Math.round(-g.ghostHero.y / GAP)) }) : t('ghost.done'), rx, y + 118, { size: 9, color: ui.label, sw: 0, maxW: w - 6 });
 }
 
 // ── nagrody najlepszej trójki ──
@@ -533,6 +590,8 @@ function drawHud(g) {
 
   if (g.race && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) drawRaceHud(g);
   if (g.daily && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) drawDailyHud(g);
+  if (g.ghost && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) drawGhostCard(g);
+  if (g.ghost && (g.state === 'play' || g.state === 'pause')) drawGhostMarker(g);
 
   // wskaźnik przechyłu: kropka pokazuje, jak mocno i w którą stronę gra „czyta” telefon
   if (tilt.active && g.state === 'play') {

@@ -13,8 +13,10 @@ import {
 } from './match';
 import type { MatchRun, Scoring } from './match';
 import { checkNick, checkRoomName } from './nick';
-import { boardKey, dayClosed, dayEnd, isBoardKind, periodKeys, towerDay } from './periods';
+import { boardKey, dayClosed, dayEnd, isBoardKind, periodKeys, towerDay, towerKey } from './periods';
 import type { PeriodKind } from './periods';
+import { TRACK_EVERY, newPrint, printKey } from './track';
+import type { Print } from './track';
 import { CHUNK_TICKS, MAX_CHUNKS, Rejected, verifyChunk } from './verify';
 
 type AppEnv = { Bindings: Env; Variables: { player: Player } };
@@ -26,6 +28,7 @@ const MAX_OPEN_TICKETS = 5;
 const MAX_OPEN_MATCH_TICKETS = 2;
 // zapas gry (2) plus bieg w trakcie i biegi czekające na wysłanie – usunięcie któregoś z nich zgubiłoby wynik
 const MAX_OPEN_DAILY_TICKETS = 6;
+const GHOST_CANDIDATES = 5;   // tylu z góry tabeli wieży sprawdzamy, szukając ducha (pomijamy siebie i biegi bez toru)
 const MAX_CHUNK_BYTES = 4 * CHUNK_TICKS;   // porcja to w najgorszym razie 2 bajty na krok
 const TOP_DEFAULT = 50, TOP_MAX = 100, NEIGHBOURS = 5;
 const ID_RE = /^[a-z0-9_-]{1,24}$/;
@@ -73,7 +76,7 @@ async function readJson(c: Ctx): Promise<Record<string, unknown>> {
 
 function toB64(b: Uint8Array): string {
   let s = '';
-  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
@@ -84,7 +87,7 @@ const playerTag = (id: string) => id.slice(0, 4).toUpperCase();
 interface RunRow {
   id: string; player_id: string; seed: number; sim_version: number; status: string;
   issued_at: number; next_seq: number; checkpoint: string | null;
-  mode: string; match_id: string | null; max_ticks: number | null; day: string | null;
+  mode: string; match_id: string | null; max_ticks: number | null; day: string | null; print: string | null;
 }
 /** Wyścig w pokoju (tabela matches). */
 interface MatchRow {
@@ -258,7 +261,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
 
   async function loadRun(c: Ctx): Promise<RunRow> {
     const run = await c.env.DB.prepare(
-      'SELECT id, player_id, seed, sim_version, status, issued_at, next_seq, checkpoint, mode, match_id, max_ticks, day FROM runs WHERE id = ? AND player_id = ?',
+      'SELECT id, player_id, seed, sim_version, status, issued_at, next_seq, checkpoint, mode, match_id, max_ticks, day, print FROM runs WHERE id = ? AND player_id = ?',
     )
       .bind(c.req.param('id'), c.var.player.id).first<RunRow>();
     if (!run) throw fail(404, 'not_found');
@@ -294,9 +297,12 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
       if (now() < m.ends_at - MATCH_CUT_EARLY_MS) return reject(c, run.id, 'cut_early');
     }
 
+    // wieża dnia: tor dla ducha i odcisk toru (bieg zaczęty przed tą funkcją zostaje bez nich)
+    const record = run.mode === 'daily' && (seq === 0 || run.print)
+      ? { print: run.print ? JSON.parse(run.print) as Print : newPrint(), track: new Uint8Array() } : undefined;
     let state: SimState;
     try {
-      state = verifyChunk(run.seed, run.checkpoint ? JSON.parse(run.checkpoint) : null, data, { cut });
+      state = verifyChunk(run.seed, run.checkpoint ? JSON.parse(run.checkpoint) : null, data, { cut, record });
     } catch (e) {
       if (e instanceof Rejected) return reject(c, run.id, e.reason);
       throw e;
@@ -305,10 +311,10 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const db = c.env.DB;
     const [saved] = await db.batch([
       db.prepare(
-        "UPDATE runs SET status = 'uploading', checkpoint = ?, ticks = ?, next_seq = next_seq + 1, updated_at = ? WHERE id = ? AND next_seq = ?",
-      ).bind(JSON.stringify(state), state.tick, now(), run.id, seq),
+        "UPDATE runs SET status = 'uploading', checkpoint = ?, print = ?, ticks = ?, next_seq = next_seq + 1, updated_at = ? WHERE id = ? AND next_seq = ?",
+      ).bind(JSON.stringify(state), record ? JSON.stringify(record.print) : null, state.tick, now(), run.id, seq),
       // porcja zostaje na powtórkę; przy równoległej wysyłce tej samej porcji wygrywa ta, która pierwsza przesunęła next_seq
-      db.prepare('INSERT OR IGNORE INTO run_chunks (run_id, seq, data) VALUES (?, ?, ?)').bind(run.id, seq, data),
+      db.prepare('INSERT OR IGNORE INTO run_chunks (run_id, seq, data, track) VALUES (?, ?, ?, ?)').bind(run.id, seq, data, record ? toB64(record.track) : null),
     ]);
     if (!saved.meta.changes) throw fail(409, 'seq', { nextSeq: seq + 1 });   // równoległa wysyłka tej samej porcji
     return c.json({ nextSeq: seq + 1, ticks: state.tick, over: state.over });
@@ -365,6 +371,13 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     // wspólna wieża pozwalałaby wysłać jeden dobry zapis z wielu kont – ten sam wynik w tym samym kroku u kogoś innego to kopia
     if (v.sc > 0 && (await db.prepare("SELECT 1 FROM runs WHERE day = ? AND score = ? AND ticks = ? AND status = 'verified' AND player_id != ?")
       .bind(day, v.sc, v.state.tick, p.id).first())) return reject(c, v.run.id, 'copy');
+    // i ten sam tor lądowań (np. z dodaną na starcie bezczynnością): wygrywa pierwszy, także przy jednoczesnej wysyłce
+    const print = v.run.print ? printKey(JSON.parse(v.run.print)) : null;
+    if (print) {
+      await db.prepare('INSERT OR IGNORE INTO daily_prints (day, print, player_id) VALUES (?, ?, ?)').bind(day, print, p.id).run();
+      const owner = await db.prepare('SELECT player_id FROM daily_prints WHERE day = ? AND print = ?').bind(day, print).first<{ player_id: string }>();
+      if (owner!.player_id !== p.id) return reject(c, v.run.id, 'copy');
+    }
     const mine = () => db.prepare('SELECT score, achieved_at FROM bests WHERE period = ? AND player_id = ?').bind(period, p.id)
       .first<{ score: number; achieved_at: number }>();
     const old = await mine();
@@ -722,6 +735,27 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
         ...(s.player_id === me ? { me: true } : {}),
       })),
     });
+  });
+
+  // ───────────────────────── duch na wieży dnia ─────────────────────────
+
+  // Najlepszy dziś INNY gracz z nagranym torem: kto to, które ma miejsce i jak się poruszał. Sterowania tu nie ma –
+  // pełna powtórka jest dopiero po zamknięciu dnia. Odpowiedź zależy od pytającego, więc nie trafia do cache.
+  app.get('/v1/daily/ghost', requirePlayer, async (c) => {
+    const db = c.env.DB, day = towerDay(now()), me = c.var.player.id;
+    const { results } = await db.prepare(BOARD_SELECT).bind(towerKey(now()), GHOST_CANDIDATES, 0).all<BoardRow>();
+    for (const [i, r] of results.entries()) {
+      if (r.player_id === me) continue;
+      const run = await db.prepare('SELECT ticks, next_seq, sim_version FROM runs WHERE id = ?').bind(r.run_id)
+        .first<{ ticks: number; next_seq: number; sim_version: number }>();
+      if (!run || run.sim_version !== SIM_VERSION) continue;
+      const chunks = (await db.prepare('SELECT track FROM run_chunks WHERE run_id = ? ORDER BY seq').bind(r.run_id)
+        .all<{ track: string | null }>()).results;
+      if (chunks.length !== run.next_seq || chunks.some((x) => !x.track)) continue;
+      const { replay: _, ...who } = entry(r, i + 1, false);
+      return c.json({ day, ghost: { ...who, ticks: run.ticks, every: TRACK_EVERY, track: chunks.map((x) => x.track) } });
+    }
+    return c.json({ day, ghost: null });
   });
 
   // ───────────────────────── powtórki ─────────────────────────
