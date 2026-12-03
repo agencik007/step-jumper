@@ -154,7 +154,8 @@ describe('dołączanie', () => {
     srv.env.RL_ROOM_JOIN = { limit: async ({ key }) => { keys.push(key); return { success: false }; } };
     try {
       const r = await srv.call('POST', '/v1/rooms/join', { token: b, json: { name: 'Ekipa', password: 'tajne123' }, headers: { 'cf-connecting-ip': '203.0.113.7' } });
-      expect(r.data).toEqual({ error: 'room_locked' });
+      expect(r.status).toBe(429);
+      expect(r.data).toEqual({ error: 'room_busy' });   // inny komunikat – ten gracz nie musiał pomylić hasła
       expect(keys).toEqual([`203.0.113.7:${id}`]);
     } finally { srv.env.RL_ROOM_JOIN = real; }
   });

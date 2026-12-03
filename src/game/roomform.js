@@ -6,7 +6,7 @@ import { t } from './i18n.js';
 import { openNick } from './nickform.js';
 
 const KNOWN = ['nick_required', 'room_length', 'room_chars', 'room_blocked', 'room_taken', 'room_pass', 'room_not_found', 'room_password',
-  'room_full', 'room_locked', 'banned', 'offline'];
+  'room_full', 'room_locked', 'room_busy', 'banned', 'offline'];
 const $ = (id) => document.getElementById(id);
 const form = $('room'), err = $('roomErr'), nameField = $('roomName'), passField = $('roomPass');
 

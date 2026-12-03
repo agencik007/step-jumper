@@ -502,7 +502,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     if (room.id === p.room_id) return c.json({ room: { name: room.name, members: await memberCount(db, room.id) } });
 
     const ip = c.req.header('cf-connecting-ip');
-    if (ip && c.env.RL_ROOM_JOIN && !(await c.env.RL_ROOM_JOIN.limit({ key: `${ip}:${room.id}` })).success) throw fail(429, 'room_locked');
+    if (ip && c.env.RL_ROOM_JOIN && !(await c.env.RL_ROOM_JOIN.limit({ key: `${ip}:${room.id}` })).success) throw fail(429, 'room_busy');
     // Próbę rezerwujemy w licznikach przed sprawdzeniem hasła (jednym warunkowym UPDATE), więc równoległe zapytania
     // nie przekroczą limitu; dobre hasło ją oddaje.
     const win = Math.floor(t / ROOM_FAIL_WINDOW);

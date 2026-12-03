@@ -49,7 +49,7 @@ Uwierzytelnianie: `Authorization: Bearer <playerId>.<sekret>` (token z `POST /v1
 | `PUT /v1/skins/:hash` (binarnie, ZIP do 1,5 MB) | paczka własnej postaci; tylko gdy skrót SHA-256 zgadza się z zawartością, a wynik gracza rozegrany tą postacią wszedł do najlepszej trójki (zapisane w `bests.skin_ok` – można wysłać także później) | `201 {hash}` · `400 bad_skin/hash_mismatch` · `403 not_needed` · `413` |
 | `GET /v1/skins/:hash` | pobranie paczki postaci (ZIP), cache na zawsze (zawartość pod skrótem się nie zmienia) | `200 application/zip` · `404` |
 | `POST /v1/rooms` `{name, password}` | nowy pokój znajomych (gracz musi mieć nick – inaczej `400 nick_required`); nazwa 3–20 znaków (zasady jak nick), unikalna bez względu na wielkość liter, hasło 4–32 znaki; twórca od razu w środku (i poza poprzednim pokojem) | `201 {room: {name, members}}` · `400 room_length/room_chars/room_blocked/room_pass` · `409 room_taken` · `403 banned` |
-| `POST /v1/rooms/join` `{name, password}` | dołączenie (też tylko z nickiem: `400 nick_required`); gracz jest najwyżej w jednym pokoju, więc wychodzi z poprzedniego | `{room: {name, members}}` · `404 room_not_found` · `403 room_password` · `409 room_full` (50 graczy) · `429 room_locked` |
+| `POST /v1/rooms/join` `{name, password}` | dołączenie (też tylko z nickiem: `400 nick_required`); gracz jest najwyżej w jednym pokoju, więc wychodzi z poprzedniego | `{room: {name, members}}` · `404 room_not_found` · `403 room_password` · `409 room_full` (50 graczy) · `429 room_locked` (złe hasła) / `room_busy` (za dużo prób z sieci) |
 | `DELETE /v1/rooms/me` | wyjście z pokoju; pusty pokój znika i zwalnia nazwę | `204` |
 | `GET /v1/rooms/me` | mój pokój i jego gracze | `{room: null}` · `{room: {name, members: [{nick, tag, me?}]}}` |
 | `GET /v1/live` (WebSocket, token w podprotokole) | pokój na żywo: lista obecnych i ich stan – opis niżej | `101` |
@@ -89,9 +89,9 @@ Paczki trzyma tabela `skins`; sprzątanie usuwa te, których nie używa już ża
 
 Pokoje znajomych: tabela `rooms`, a członkostwo to kolumna `players.room_id` (jeden pokój naraz). Ranking pokoju nie ma
 własnych wyników – to zapytanie o `bests` ograniczone do graczy pokoju, więc weryfikacja biegów i powtórki działają bez zmian.
-Hasło: PBKDF2-SHA256 z solą (`auth.ts`). Przed zgadywaniem chronią trzy limity (`429 room_locked`): 10 błędnych haseł
+Hasło: PBKDF2-SHA256 z solą (`auth.ts`). Przed zgadywaniem chronią trzy limity: 10 błędnych haseł
 z jednego konta w 10-minutowym oknie (`players.join_fail_*`), 200 na cały pokój (`rooms.fail_*`) – wysoko, żeby jedna
-osoba nie blokowała innym – i 10 prób na minutę z jednego adresu IP na pokój (`RL_ROOM_JOIN`).
+osoba nie blokowała innym – i 10 prób na minutę z jednego adresu IP na pokój (`RL_ROOM_JOIN`, `429 room_busy`; dwa pierwsze – `429 room_locked`).
 
 ### Pokój na żywo (lista obecnych)
 
