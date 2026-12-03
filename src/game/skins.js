@@ -58,6 +58,9 @@ const toBlob = (cv) => new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : 
 /** Limity obrazka przed dekodowaniem: plik gracza i paczka z rankingu (gra zapisuje postacie jako PNG do MAX_SIDE px). */
 export const LOCAL_IMG = { side: 8192, pixels: 4096 * 4096, types: ['png', 'webp'] };
 export const REMOTE_IMG = { side: MAX_SIDE, pixels: MAX_SIDE * MAX_SIDE, types: ['png'] };
+/** Tyle pikseli naraz dekoduje readPack: zwykła paczka idzie cała równolegle, wielkie obrazki – po kilka. */
+const DECODE_PIXELS = 2 * LOCAL_IMG.pixels;
+const headSize = async (blob) => imageSize(new Uint8Array(await blob.slice(0, IMAGE_HEAD).arrayBuffer()));
 
 /**
  * Wczytany plik → PNG przycięty do sylwetki i zmniejszony do MAX_SIDE. Ponowne kodowanie przez canvas usuwa
@@ -70,7 +73,7 @@ export async function prepareImage(blob, limits = LOCAL_IMG) {
 
 /** Pamięciożerna część prepareImage (pełny obraz w pikselach): dekodowanie i przycięcie do płótna najwyżej MAX_SIDE. */
 async function cropImage(blob, limits) {
-  const size = imageSize(new Uint8Array(await blob.slice(0, IMAGE_HEAD).arrayBuffer()));
+  const size = await headSize(blob);
   if (!size || !limits.types.includes(size.type)) throw new Error('decode');
   if (size.w > limits.side || size.h > limits.side || size.w * size.h > limits.pixels) throw new Error('big');
   let bmp;
@@ -200,15 +203,23 @@ export async function readPack(entries, limits = LOCAL_IMG) {
   const byName = new Map(entries.map((e) => [e.name, e.blob]));
   const pairs = Object.entries(a.map);
   if (pairs.some(([, name]) => byName.get(name).size > MAX_FILE)) throw failure('cr.err.big');
-  // Dekodujemy po jednym, żeby w pamięci leżał naraz tylko jeden pełny obraz; kodowanie PNG idzie równolegle, bo
-  // przeglądarka robi je w tle, w wolnych chwilach – czekanie na każde po kolei trwałoby wielokrotnie dłużej.
+  // Dekodujemy partiami o ograniczonej łącznej liczbie pikseli, żeby paczka wielkich obrazków nie zjadła pamięci.
+  // Kodowanie PNG idzie równolegle dla wszystkich: przeglądarka robi je w tle, w wolnych chwilach – czekanie na każde
+  // po kolei trwałoby wielokrotnie dłużej.
+  const sizes = await Promise.all(pairs.map(([, name]) => headSize(byName.get(name))));
+  const batches = [];
+  let pixels = Infinity;
+  pairs.forEach(([, name], i) => {
+    const n = sizes[i] ? sizes[i].w * sizes[i].h : 0;
+    if (pixels + n > DECODE_PIXELS) { batches.push([]); pixels = 0; }
+    batches.at(-1).push(name); pixels += n;
+  });
   const encoding = [];
-  for (const [, name] of pairs) {
-    let cv;
-    try { cv = await cropImage(byName.get(name), limits); } catch (e) {
+  for (const batch of batches) {
+    const canvases = await Promise.all(batch.map((name) => cropImage(byName.get(name), limits).catch((e) => {
       throw e.message === 'big' ? failure('cr.err.big') : failure('cr.err.image', { file: baseName(name) });
-    }
-    encoding.push(toBlob(cv).catch(() => null));
+    })));
+    for (const cv of canvases) encoding.push(toBlob(cv).catch(() => null));
   }
   const ready = await Promise.all(encoding);
   const bad = ready.indexOf(null);
