@@ -162,11 +162,15 @@ export async function loadSkin(id) {
 export const failure = (key, vars) => Object.assign(new Error(key), { key, vars });
 const baseName = (n) => String(n).split(/[\\/]/).pop();
 
+/** Limity rozpakowania: plik gracza z kreatora i paczka z rankingu (gra pakuje bez kompresji, serwer bierze do 1,5 MB). */
+const LOCAL_ZIP = { maxTotal: 96 * 1024 * 1024, maxFile: MAX_FILE };
+const REMOTE_ZIP = { maxTotal: 1_500_000, maxFile: 1_500_000, storeOnly: true };
+
 /** ZIP → pliki paczki (obrazki i character.json) jako { name, blob }. */
-export async function unpackZip(bytes) {
+export async function unpackZip(bytes, limits = LOCAL_ZIP) {
   let un;
   try {
-    un = await unzip(bytes, { maxTotal: 96 * 1024 * 1024, wanted: (n) => /\.(png|webp|json)$/i.test(n) });
+    un = await unzip(bytes, { ...limits, wanted: (n) => /\.(png|webp|json)$/i.test(n) });
   } catch (e) { throw failure(e.message === 'big' ? 'cr.err.big' : 'cr.err.zip'); }
   return un.map((u) => ({ name: u.name, blob: new Blob([u.data]) }));
 }
@@ -193,7 +197,7 @@ export async function readPack(entries) {
 
 /** Postać z rankingu (paczka ZIP o skrócie hash) jako rekord – bez zapisu (powtórki, podium). */
 async function recordFromPack(bytes, hash, author) {
-  const p = await readPack(await unpackZip(bytes));
+  const p = await readPack(await unpackZip(bytes, REMOTE_ZIP));
   return {
     id: newId(), name: cleanName(p.cfg?.name || author, 'TOP3'), type: p.type, files: p.files, adjust: p.cfg?.adjust ?? {},
     colors: p.cfg?.colors ?? { ...DEFAULT_COLORS }, headK: p.cfg?.headK ?? 1, created: Date.now(), source: hash, author: cleanName(author), share: false,

@@ -5,17 +5,17 @@ import { crc32, unzip, zipFiles } from '../src/game/zip.js';
 const enc = new TextEncoder();
 
 /** ZIP z jednym plikiem spakowanym metodą deflate – jak z „Kompresuj” w systemie. */
-async function deflatedZip(name: string, data: Uint8Array<ArrayBuffer>) {
+async function deflatedZip(name: string, data: Uint8Array<ArrayBuffer>, usize = data.length) {
   const n = enc.encode(name), crc = crc32(data);
   const comp = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
   const out = new Uint8Array(30 + n.length + comp.length + 46 + n.length + 22), v = new DataView(out.buffer);
   let p = 0;
   v.setUint32(p, 0x04034b50, true); v.setUint16(p + 4, 20, true); v.setUint16(p + 8, 8, true); v.setUint32(p + 14, crc, true);
-  v.setUint32(p + 18, comp.length, true); v.setUint32(p + 22, data.length, true); v.setUint16(p + 26, n.length, true);
+  v.setUint32(p + 18, comp.length, true); v.setUint32(p + 22, usize, true); v.setUint16(p + 26, n.length, true);
   out.set(n, p + 30); out.set(comp, p + 30 + n.length);
   const cd = p = 30 + n.length + comp.length;
   v.setUint32(p, 0x02014b50, true); v.setUint16(p + 4, 20, true); v.setUint16(p + 6, 20, true); v.setUint16(p + 10, 8, true); v.setUint32(p + 16, crc, true);
-  v.setUint32(p + 20, comp.length, true); v.setUint32(p + 24, data.length, true); v.setUint16(p + 28, n.length, true); v.setUint32(p + 42, 0, true);
+  v.setUint32(p + 20, comp.length, true); v.setUint32(p + 24, usize, true); v.setUint16(p + 28, n.length, true); v.setUint32(p + 42, 0, true);
   out.set(n, p + 46);
   p += 46 + n.length;
   v.setUint32(p, 0x06054b50, true); v.setUint16(p + 8, 1, true); v.setUint16(p + 10, 1, true);
@@ -53,5 +53,31 @@ describe('zip', () => {
     await expect(unzip(new Uint8Array([1, 2, 3, 4]))).rejects.toThrow('zip');
     const z = zipFiles([{ name: 'a.png', data: new Uint8Array(5000) }]);
     await expect(unzip(z, { maxTotal: 1000 })).rejects.toThrow('big');
+  });
+
+  test('limit liczy faktycznie rozpakowane bajty, nie rozmiar zadeklarowany w archiwum', async () => {
+    const bomb = await deflatedZip('a.png', new Uint8Array(5_000_000), 1);
+    await expect(unzip(bomb, { maxTotal: 1000 })).rejects.toThrow('big');
+  });
+
+  test('wpisy „store” z zerowym rozmiarem wskazujące te same dane też się sumują', async () => {
+    const z = zipFiles([{ name: 'a.png', data: new Uint8Array(600) }, { name: 'b.png', data: new Uint8Array(600) }]);
+    const v = new DataView(z.buffer);
+    const cd: number[] = [];
+    for (let i = 0; i + 4 <= z.length; i++) if (v.getUint32(i, true) === 0x02014b50) cd.push(i);
+    expect(cd).toHaveLength(2);
+    for (const p of cd) { v.setUint32(p + 24, 0, true); v.setUint32(p + 42, 0, true); }   // usize = 0, oba na pierwszy plik
+    await expect(unzip(z, { maxTotal: 1000 })).rejects.toThrow('big');
+  });
+
+  test('limit jednego pliku – „store” i deflate', async () => {
+    const stored = zipFiles([{ name: 'a.png', data: new Uint8Array(5000) }]);
+    await expect(unzip(stored, { maxFile: 4999 })).rejects.toThrow('big');
+    await expect(unzip(await deflatedZip('a.png', new Uint8Array(5000), 1), { maxFile: 4999 })).rejects.toThrow('big');
+    expect(await unzip(stored, { maxFile: 5000, maxTotal: 5000 })).toHaveLength(1);
+  });
+
+  test('storeOnly: paczka z deflate jest odrzucana', async () => {
+    await expect(unzip(await deflatedZip('a.png', new Uint8Array(10)), { storeOnly: true })).rejects.toThrow('zip');
   });
 });
