@@ -5,6 +5,24 @@
 // Każdy język ma tyle samo punktów, w tej samej kolejności. Tylko to, co zauważy gracz – bez spraw deweloperskich.
 export const CHANGELOG = [
   {
+    v: '0.24.1', date: '2026-12-03',
+    pl: [
+      'Poprawiono bezpieczeństwo gry.',
+    ],
+    en: [
+      'Improved the game’s security.',
+    ],
+    de: [
+      'Die Sicherheit des Spiels wurde verbessert.',
+    ],
+    fr: [
+      'La sécurité du jeu a été améliorée.',
+    ],
+    es: [
+      'Se ha mejorado la seguridad del juego.',
+    ],
+  },
+  {
     v: '0.24.0', date: '2026-12-02',
     pl: [
       'Nowe tło w menu głównym oraz na ekranach RANKING i OPCJE: zamiast zatrzymanej gry pod spodem spokojny gradient z powoli dryfującymi plamami światła w kolorach wybranej mapy.',

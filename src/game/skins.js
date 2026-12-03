@@ -58,8 +58,6 @@ const toBlob = (cv) => new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : 
 /** Limity obrazka przed dekodowaniem: plik gracza i paczka z rankingu (gra zapisuje postacie jako PNG do MAX_SIDE px). */
 export const LOCAL_IMG = { side: 8192, pixels: 4096 * 4096, types: ['png', 'webp'] };
 export const REMOTE_IMG = { side: MAX_SIDE, pixels: MAX_SIDE * MAX_SIDE, types: ['png'] };
-/** Tyle obrazków paczki naraz – razem z limitem jednego ogranicza pamięć potrzebną na całą paczkę. */
-const DECODE_AT_ONCE = 3;
 
 /**
  * Wczytany plik → PNG przycięty do sylwetki i zmniejszony do MAX_SIDE. Ponowne kodowanie przez canvas usuwa
@@ -67,6 +65,11 @@ const DECODE_AT_ONCE = 3;
  * w nagłówku przed dekodowaniem) albo 'empty' (cały przezroczysty).
  */
 export async function prepareImage(blob, limits = LOCAL_IMG) {
+  return toBlob(await cropImage(blob, limits));
+}
+
+/** Pamięciożerna część prepareImage (pełny obraz w pikselach): dekodowanie i przycięcie do płótna najwyżej MAX_SIDE. */
+async function cropImage(blob, limits) {
   const size = imageSize(new Uint8Array(await blob.slice(0, IMAGE_HEAD).arrayBuffer()));
   if (!size || !limits.types.includes(size.type)) throw new Error('decode');
   if (size.w > limits.side || size.h > limits.side || size.w * size.h > limits.pixels) throw new Error('big');
@@ -80,8 +83,7 @@ export async function prepareImage(blob, limits = LOCAL_IMG) {
   const box = alphaBox(a, cv.width, cv.height);
   if (!box) throw new Error('empty');
   const k = Math.min(1, MAX_SIDE / Math.max(box.w, box.h));
-  const out = scaledCanvas(cv, box.x, box.y, box.w, box.h, Math.round(box.w * k), Math.round(box.h * k));
-  return toBlob(out);
+  return scaledCanvas(cv, box.x, box.y, box.w, box.h, Math.round(box.w * k), Math.round(box.h * k));
 }
 
 /** Zmniejszanie po połowie (ładniej niż jednym krokiem) aż do docelowego rozmiaru. */
@@ -187,7 +189,7 @@ export async function unpackZip(bytes, limits = LOCAL_ZIP) {
 
 /**
  * Pliki paczki → klatki postaci: przypisanie po nazwach (skinpack.js → assignFiles), ustawienia z character.json
- * i obrazki przygotowane do zapisu (prepareImage, po DECODE_AT_ONCE naraz). Rzuca failure('cr.err.…').
+ * i obrazki przygotowane do zapisu (jak prepareImage). Rzuca failure('cr.err.…').
  * @param {{ name: string, blob: Blob }[]} entries
  */
 export async function readPack(entries, limits = LOCAL_IMG) {
@@ -198,14 +200,19 @@ export async function readPack(entries, limits = LOCAL_IMG) {
   const byName = new Map(entries.map((e) => [e.name, e.blob]));
   const pairs = Object.entries(a.map);
   if (pairs.some(([, name]) => byName.get(name).size > MAX_FILE)) throw failure('cr.err.big');
-  // po kilka obrazków naraz: kodowanie PNG bywa wolne (przeglądarka robi je w tle), więc nie czekamy na każdy osobno
-  const ready = [];
-  for (let i = 0; i < pairs.length; i += DECODE_AT_ONCE) {
-    const batch = pairs.slice(i, i + DECODE_AT_ONCE);
-    ready.push(...(await Promise.all(batch.map(([, name]) => prepareImage(byName.get(name), limits).catch((e) => {
+  // Dekodujemy po jednym, żeby w pamięci leżał naraz tylko jeden pełny obraz; kodowanie PNG idzie równolegle, bo
+  // przeglądarka robi je w tle, w wolnych chwilach – czekanie na każde po kolei trwałoby wielokrotnie dłużej.
+  const encoding = [];
+  for (const [, name] of pairs) {
+    let cv;
+    try { cv = await cropImage(byName.get(name), limits); } catch (e) {
       throw e.message === 'big' ? failure('cr.err.big') : failure('cr.err.image', { file: baseName(name) });
-    })))));
+    }
+    encoding.push(toBlob(cv).catch(() => null));
   }
+  const ready = await Promise.all(encoding);
+  const bad = ready.indexOf(null);
+  if (bad >= 0) throw failure('cr.err.image', { file: baseName(pairs[bad][1]) });
   return { type: a.type, byOrder: a.byOrder, extra: a.extra.map(baseName), cfg, files: Object.fromEntries(pairs.map(([role], i) => [role, ready[i]])) };
 }
 
