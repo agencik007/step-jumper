@@ -8,7 +8,8 @@ import { START, playRun, startServer } from './harness';
 let srv: Awaited<ReturnType<typeof startServer>>;
 beforeAll(async () => { srv = await startServer(); }, 60_000);
 afterAll(async () => { await srv?.dispose(); });
-beforeEach(async () => { await srv.reset(); });
+// stałe ziarno dzisiejszej wieży – biegi pilotów są wtedy zawsze tak samo długie
+beforeEach(async () => { await srv.reset(); await srv.fixTower('2026-11-18'); });
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, MIN = 60_000;
 const TODAY = '2026-11-18', MIDNIGHT = Date.parse('2026-11-19T00:00:00Z');

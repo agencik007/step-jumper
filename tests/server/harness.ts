@@ -78,12 +78,16 @@ export async function startServer() {
   }
 
   async function reset() {
-    await db.batch(['DELETE FROM match_results', 'DELETE FROM matches', 'DELETE FROM run_chunks', 'DELETE FROM skins', 'DELETE FROM bests', 'DELETE FROM runs', 'DELETE FROM players', 'DELETE FROM rooms', 'DELETE FROM daily_towers'].map((s) => db.prepare(s)));
+    await db.batch(['DELETE FROM match_results', 'DELETE FROM matches', 'DELETE FROM run_chunks', 'DELETE FROM skins', 'DELETE FROM bests', 'DELETE FROM runs', 'DELETE FROM players', 'DELETE FROM rooms', 'DELETE FROM daily_towers', 'DELETE FROM daily_prints'].map((s) => db.prepare(s)));
     clock.now = START;
     roomEvents.length = 0;
   }
 
-  return { env, db, app, clock, roomEvents, call, newPlayer, newRun, upload, submit, reset, dispose: () => proxy.dispose() };
+  /** Wieża dnia ze znanym ziarnem (normalnie losuje je pierwsza prośba o bilet). */
+  const fixTower = (day: string, seed = 137) => db.prepare('INSERT INTO daily_towers (day, seed, sim_version, created_at) VALUES (?, ?, ?, ?)')
+    .bind(day, seed, SIM_VERSION, clock.now).run();
+
+  return { env, db, app, clock, roomEvents, call, newPlayer, newRun, upload, submit, reset, fixTower, dispose: () => proxy.dispose() };
 }
 
 /** Rozgrywa bieg na podanej wieży aż do końca gry. */

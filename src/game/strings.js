@@ -610,8 +610,16 @@ const pl = {
   'rules.daily': 'WIEŻA DNIA',
   'rules.daily.1': 'WIEŻA DNIA (przycisk pod KREATOREM na ekranie tytułowym, klawisz E): przez całą dobę wszyscy grają na tej samej wieży – te same piętra i przedmioty. Nowa pojawia się o północy UTC.',
   'rules.daily.2': 'Prób jest bez limitu, liczy się najlepszy wynik dnia. Te biegi nie trafiają do DZIŚ, TYDZIEŃ ani OGÓŁEM i nie zmieniają twojego rekordu.',
-  'rules.daily.3': 'Tabela: RANKING, zakładka WIEŻA – DZIŚ i WCZORAJ. Powtórki miejsc 1–3 pojawiają się dopiero po zamknięciu dnia, a biegu identycznego z biegiem innego gracza serwer nie przyjmie.',
+  'rules.daily.3': 'Tabela: RANKING, zakładka WIEŻA – DZIŚ i WCZORAJ. Pełne powtórki miejsc 1–3 pojawiają się dopiero po zamknięciu dnia, a biegu o takim samym torze jak bieg innego gracza serwer nie przyjmie.',
   'rules.daily.4': 'Bieg liczy się do wieży, na której się zaczął, jeśli dotrze na serwer najpóźniej {dailyGrace} minut po północy UTC. Potrzebny jest włączony ranking; bez sieci zagrasz tylko z pobranego wcześniej zapasu (biegi: {dailyReserve}).',
+  // DUCH na wieży dnia
+  'ghost.title': 'DUCH',
+  'ghost.floor': 'piętro {floor}',
+  'ghost.done': 'koniec trasy',
+  'set.ghost': 'Duch na wieży dnia',
+  'set.ghostTip': 'Na wieży dnia obok ciebie biegnie półprzezroczysta postać najlepszego dziś gracza.',
+  'sr.ghost': 'Duch: {name}, miejsce {rank}, {score} punktów.',
+  'rules.daily.5': 'DUCH: obok ciebie biegnie półprzezroczysta postać najlepszego dziś gracza, z nickiem i miejscem. Rusza wtedy, gdy ruszysz ty. Gdy to ty prowadzisz, widzisz gracza z miejsca 2. Duch w niczym nie przeszkadza; wyłączysz go w OPCJACH (Duch na wieży dnia).',
 };
 
 const en = {
@@ -1220,8 +1228,16 @@ const en = {
   'rules.daily': 'DAILY TOWER',
   'rules.daily.1': 'DAILY TOWER (the button under CREATOR on the title screen, E key): for a whole day everyone plays the same tower – the same floors and items. A new one appears at midnight UTC.',
   'rules.daily.2': 'Unlimited attempts, your best score of the day counts. These runs don’t go to TODAY, WEEK or ALL TIME and don’t change your best.',
-  'rules.daily.3': 'Table: LEADERBOARD, the TOWER tab – TODAY and YESTERDAY. Replays of places 1–3 appear only after the day closes, and the server rejects a run identical to another player’s run.',
+  'rules.daily.3': 'Table: LEADERBOARD, the TOWER tab – TODAY and YESTERDAY. Full replays of places 1–3 appear only after the day closes, and the server rejects a run with the same path as another player’s run.',
   'rules.daily.4': 'A run counts for the tower it started on if it reaches the server within {dailyGrace} minutes after midnight UTC. The leaderboard must be on; without a connection you can only play runs fetched earlier ({dailyReserve}).',
+  // DUCH na wieży dnia
+  'ghost.title': 'GHOST',
+  'ghost.floor': 'floor {floor}',
+  'ghost.done': 'run over',
+  'set.ghost': 'Daily tower ghost',
+  'set.ghostTip': 'On the daily tower a see-through figure of today’s best player runs beside you.',
+  'sr.ghost': 'Ghost: {name}, place {rank}, {score} points.',
+  'rules.daily.5': 'GHOST: a see-through figure of today’s best player runs beside you, with their nickname and place. It sets off when you do. When you are the leader, you see the player in place 2. The ghost never gets in your way; turn it off in OPTIONS (Daily tower ghost).',
 };
 
 const de = {
@@ -1830,8 +1846,16 @@ const de = {
   'rules.daily': 'TAGESTURM',
   'rules.daily.1': 'TAGESTURM (der Knopf unter EDITOR auf dem Titelbildschirm, Taste E): Einen ganzen Tag lang spielen alle auf demselben Turm – gleiche Etagen und Gegenstände. Um Mitternacht UTC kommt ein neuer.',
   'rules.daily.2': 'Du hast beliebig viele Versuche, es zählt dein bestes Ergebnis des Tages. Diese Läufe kommen nicht in HEUTE, WOCHE oder GESAMT und ändern deinen Rekord nicht.',
-  'rules.daily.3': 'Tabelle: RANGLISTE, Reiter TURM – HEUTE und GESTERN. Wiederholungen der Plätze 1–3 erscheinen erst, wenn der Tag geschlossen ist, und einen Lauf, der dem eines anderen gleicht, nimmt der Server nicht an.',
+  'rules.daily.3': 'Tabelle: RANGLISTE, Reiter TURM – HEUTE und GESTERN. Vollständige Wiederholungen der Plätze 1–3 erscheinen erst, wenn der Tag geschlossen ist, und einen Lauf mit derselben Bahn wie der eines anderen nimmt der Server nicht an.',
   'rules.daily.4': 'Ein Lauf zählt für den Turm, auf dem er begonnen hat, wenn er spätestens {dailyGrace} Minuten nach Mitternacht UTC beim Server ankommt. Die Rangliste muss eingeschaltet sein; ohne Netz spielst du nur die vorher geholten Läufe ({dailyReserve}).',
+  // DUCH na wieży dnia
+  'ghost.title': 'GEIST',
+  'ghost.floor': 'Etage {floor}',
+  'ghost.done': 'Lauf zu Ende',
+  'set.ghost': 'Geist im Tagesturm',
+  'set.ghostTip': 'Im Tagesturm läuft eine durchscheinende Figur der heutigen Nummer eins neben dir.',
+  'sr.ghost': 'Geist: {name}, Platz {rank}, {score} Punkte.',
+  'rules.daily.5': 'GEIST: Neben dir läuft eine durchscheinende Figur der heute besten Person, mit Nick und Platz. Er läuft los, sobald du losläufst. Führst du selbst, siehst du Platz 2. Der Geist stört nie; ausschalten kannst du ihn in den OPTIONEN (Geist im Tagesturm).',
 };
 
 const fr = {
@@ -2440,8 +2464,16 @@ const fr = {
   'rules.daily': 'TOUR DU JOUR',
   'rules.daily.1': 'TOUR DU JOUR (le bouton sous CRÉATEUR sur l’écran titre, touche E) : pendant toute une journée, tout le monde joue sur la même tour – mêmes étages et mêmes objets. Une nouvelle apparaît à minuit UTC.',
   'rules.daily.2': 'Les essais sont illimités, seul votre meilleur score du jour compte. Ces parties ne vont ni dans AUJOURD’HUI, ni dans SEMAINE ou GÉNÉRAL, et ne changent pas votre record.',
-  'rules.daily.3': 'Tableau : CLASSEMENT, onglet TOUR – AUJOURD’HUI et HIER. Les replays des places 1–3 n’apparaissent qu’une fois la journée close, et le serveur refuse une partie identique à celle d’un autre joueur.',
+  'rules.daily.3': 'Tableau : CLASSEMENT, onglet TOUR – AUJOURD’HUI et HIER. Les replays complets des places 1–3 n’apparaissent qu’une fois la journée close, et le serveur refuse une partie au même parcours que celle d’un autre joueur.',
   'rules.daily.4': 'Une partie compte pour la tour sur laquelle elle a commencé si elle arrive au serveur au plus tard {dailyGrace} minutes après minuit UTC. Le classement doit être activé ; sans connexion, vous ne jouez que les parties récupérées à l’avance ({dailyReserve}).',
+  // DUCH na wieży dnia
+  'ghost.title': 'FANTÔME',
+  'ghost.floor': 'étage {floor}',
+  'ghost.done': 'parcours fini',
+  'set.ghost': 'Fantôme de la tour du jour',
+  'set.ghostTip': 'Sur la tour du jour, la silhouette transparente de la meilleure partie du jour court à vos côtés.',
+  'sr.ghost': 'Fantôme : {name}, place {rank}, {score} points.',
+  'rules.daily.5': 'FANTÔME : la silhouette transparente du meilleur joueur du jour court à vos côtés, avec son pseudo et sa place. Il part en même temps que vous. Si vous menez, vous voyez la place 2. Le fantôme ne gêne jamais ; désactivez-le dans les OPTIONS (Fantôme de la tour du jour).',
 };
 
 const es = {
@@ -3050,8 +3082,16 @@ const es = {
   'rules.daily': 'TORRE DEL DÍA',
   'rules.daily.1': 'TORRE DEL DÍA (el botón bajo CREADOR en la pantalla de título, tecla E): durante todo un día todos juegan en la misma torre, con los mismos pisos y objetos. A medianoche UTC aparece una nueva.',
   'rules.daily.2': 'Los intentos son ilimitados y cuenta tu mejor puntuación del día. Estas partidas no van a HOY, SEMANA ni TOTAL y no cambian tu récord.',
-  'rules.daily.3': 'Tabla: RANKING, pestaña TORRE – HOY y AYER. Las repeticiones de los puestos 1–3 aparecen solo cuando se cierra el día, y el servidor rechaza una partida idéntica a la de otro jugador.',
+  'rules.daily.3': 'Tabla: RANKING, pestaña TORRE – HOY y AYER. Las repeticiones completas de los puestos 1–3 aparecen solo cuando se cierra el día, y el servidor rechaza una partida con el mismo recorrido que la de otro jugador.',
   'rules.daily.4': 'Una partida cuenta para la torre en la que empezó si llega al servidor como muy tarde {dailyGrace} minutos después de medianoche UTC. El ranking tiene que estar activado; sin conexión solo juegas las partidas descargadas antes ({dailyReserve}).',
+  // DUCH na wieży dnia
+  'ghost.title': 'FANTASMA',
+  'ghost.floor': 'piso {floor}',
+  'ghost.done': 'fin del recorrido',
+  'set.ghost': 'Fantasma de la torre del día',
+  'set.ghostTip': 'En la torre del día corre a tu lado la figura translúcida de quien va en cabeza hoy.',
+  'sr.ghost': 'Fantasma: {name}, puesto {rank}, {score} puntos.',
+  'rules.daily.5': 'FANTASMA: a tu lado corre la figura translúcida de la mejor persona de hoy, con su apodo y su puesto. Arranca cuando arrancas tú. Si vas en cabeza, ves el puesto 2. El fantasma nunca estorba; desactívalo en OPCIONES (Fantasma de la torre del día).',
 };
 
 export const STRINGS = { pl, en, de, fr, es };

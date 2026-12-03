@@ -5,6 +5,7 @@ import type { Ticket } from '../../src/net/online';
 import { SIM_VERSION, createState, packInput, score, step, timeUp } from '../../src/sim';
 import { MATCH_GRACE_MS } from '../../server/src/match';
 import { DAILY_GRACE_MS, dayEnd } from '../../server/src/periods';
+import { SAMPLE_BYTES, TRACK_EVERY, ghostAt } from '../../server/src/track';
 import { sha256hex } from '../../server/src/auth';
 import { idleThen, momentumPilot } from '../helpers';
 import { playRun, startServer } from '../server/harness';
@@ -535,5 +536,37 @@ describe('wieża dnia', () => {
     const o = await ready();
     await o.setEnabled(false);
     expect(await o.dailyTicket()).toBeNull();
+  });
+});
+
+describe('duch na wieży dnia', () => {
+  /** Rywal z wynikiem na dzisiejszej wieży i drugi gracz, który go ściga. */
+  async function rivals() {
+    await srv.fixTower('2026-11-18');
+    const a = await ready(), b = await ready();
+    const run = play((await a.dailyTicket())!);
+    await a.setNick('Ania');
+    await a.submit(run);
+    return { a, b, run };
+  }
+
+  test('dostaję rywala z nickiem, miejscem i torem gotowym do rysowania', async () => {
+    const { b, run } = await rivals();
+    const g = (await b.ghost())!;
+    expect(g).toMatchObject({ day: '2026-11-18', rank: 1, nick: 'Ania', char: 'fox', score: run.score, ticks: run.ticks.length, skin: null });
+    expect(g.track.length).toBe(Math.floor(run.ticks.length / TRACK_EVERY) * SAMPLE_BYTES);
+    expect(ghostAt(g.track, g.ticks, g.ticks, g.every)).not.toBeNull();
+  });
+
+  test('bez rywala, bez konta, bez sieci i przy wyłączonym rankingu ducha nie ma', async () => {
+    const { a, b } = await rivals();
+    expect(await a.ghost()).toBeNull();
+    const fresh = client(); await fresh.init();
+    expect(await fresh.ghost()).toBeNull();
+    net.down = true;
+    expect(await b.ghost()).toBeNull();
+    net.down = false;
+    await b.setEnabled(false);
+    expect(await b.ghost()).toBeNull();
   });
 });
