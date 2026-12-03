@@ -35,8 +35,12 @@ export const MAX_SKIN_BYTES = 1_500_000;
 const HASH_RE = /^[0-9a-f]{64}$/;
 /** Pokoje znajomych: tylu graczy mieści pokój. */
 export const ROOM_MAX_MEMBERS = 50;
-/** Zgadywanie hasła pokoju: najwyżej tyle błędnych prób w oknie czasu – potem pokój czeka na koniec okna. */
-export const ROOM_FAIL_MAX = 20, ROOM_FAIL_WINDOW = 10 * 60_000;
+/**
+ * Zgadywanie hasła pokoju: w oknie czasu najwyżej ROOM_FAIL_PER_PLAYER błędnych prób z jednego konta (potem to konto
+ * czeka na koniec okna) i ROOM_FAIL_MAX na cały pokój – wysoko, żeby jedna osoba nie blokowała dołączania innym.
+ * Do tego limit na adres IP i pokój (RL_ROOM_JOIN w wrangler.jsonc).
+ */
+export const ROOM_FAIL_PER_PLAYER = 10, ROOM_FAIL_MAX = 200, ROOM_FAIL_WINDOW = 10 * 60_000;
 
 /** Odpowiedź z błędem, którą handler może po prostu rzucić. */
 class ApiError extends Error {
@@ -463,6 +467,18 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     return c.json({ room: { name: name.nick, members: 1 } }, 201);
   });
 
+  /** Licznik błędnych haseł w wierszu tabeli: kolumny <prefix>_window i <prefix>_count (nazwy tylko z kodu). */
+  function failCounter(db: D1Database, table: 'players' | 'rooms', prefix: 'join_fail' | 'fail', id: string) {
+    const w = `${prefix}_window`, n = `${prefix}_count`;
+    return {
+      /** Zajmuje jedną próbę; false = limit w tym oknie wyczerpany. */
+      take: async (win: number, max: number) => !!(await db.prepare(
+        `UPDATE ${table} SET ${n} = CASE WHEN ${w} = ?1 THEN ${n} + 1 ELSE 1 END, ${w} = ?1 WHERE id = ?2 AND (${w} != ?1 OR ${n} < ?3)`,
+      ).bind(win, id, max).run()).meta.changes,
+      giveBack: (win: number) => db.prepare(`UPDATE ${table} SET ${n} = ${n} - 1 WHERE id = ?1 AND ${w} = ?2 AND ${n} > 0`).bind(id, win).run(),
+    };
+  }
+
   // Dołączenie nazwą i hasłem. Gracz jest najwyżej w jednym pokoju – wejście do nowego to wyjście ze starego.
   app.post('/v1/rooms/join', requirePlayer, async (c) => {
     const body = await readJson(c), p = c.var.player, db = c.env.DB, t = now();
@@ -470,20 +486,24 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     if (!p.nick) throw fail(400, 'nick_required');
     const name = checkRoomName(body.name);
     const room = name.ok
-      ? await db.prepare('SELECT id, name, pass_salt, pass_hash, fail_window, fail_count FROM rooms WHERE name_key = ?').bind(name.key)
-        .first<{ id: string; name: string; pass_salt: string; pass_hash: string; fail_window: number; fail_count: number }>()
+      ? await db.prepare('SELECT id, name, pass_salt, pass_hash FROM rooms WHERE name_key = ?').bind(name.key)
+        .first<{ id: string; name: string; pass_salt: string; pass_hash: string }>()
       : null;
     if (!room) throw fail(404, 'room_not_found');
     if (room.id === p.room_id) return c.json({ room: { name: room.name, members: await memberCount(db, room.id) } });
 
+    const ip = c.req.header('cf-connecting-ip');
+    if (ip && c.env.RL_ROOM_JOIN && !(await c.env.RL_ROOM_JOIN.limit({ key: `${ip}:${room.id}` })).success) throw fail(429, 'room_locked');
+    // Próbę rezerwujemy w licznikach przed sprawdzeniem hasła (jednym warunkowym UPDATE), więc równoległe zapytania
+    // nie przekroczą limitu; dobre hasło ją oddaje.
     const win = Math.floor(t / ROOM_FAIL_WINDOW);
-    if (room.fail_window === win && room.fail_count >= ROOM_FAIL_MAX) throw fail(429, 'room_locked');
+    const mine = failCounter(db, 'players', 'join_fail', p.id), theirs = failCounter(db, 'rooms', 'fail', room.id);
+    if (!(await mine.take(win, ROOM_FAIL_PER_PLAYER))) throw fail(429, 'room_locked');
+    if (!(await theirs.take(win, ROOM_FAIL_MAX))) { await mine.giveBack(win); throw fail(429, 'room_locked'); }
     const pass = checkPassword(body.password);
-    if (pass === null || !sameHash(room.pass_hash, await passwordHash(pass, room.pass_salt))) {
-      await db.prepare('UPDATE rooms SET fail_count = CASE WHEN fail_window = ?1 THEN fail_count + 1 ELSE 1 END, fail_window = ?1 WHERE id = ?2')
-        .bind(win, room.id).run();
-      throw fail(403, 'room_password');
-    }
+    if (pass === null || !sameHash(room.pass_hash, await passwordHash(pass, room.pass_salt))) throw fail(403, 'room_password');
+    await mine.giveBack(win);
+    await theirs.giveBack(win);
     const n = await memberCount(db, room.id);
     if (n >= ROOM_MAX_MEMBERS) throw fail(409, 'room_full');
     await db.batch(enterRoom(db, p, room.id));

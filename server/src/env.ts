@@ -3,6 +3,8 @@ export interface Env {
   DB: D1Database;
   /** Limit zakładania kont na adres IP (Cloudflare Rate Limiting). */
   RL_NEW_PLAYER?: RateLimit;
+  /** Limit prób dołączenia do pokoju z jednego adresu IP (klucz: adres i pokój). */
+  RL_ROOM_JOIN?: RateLimit;
   /** Pokoje znajomych na żywo: jeden Durable Object (RoomHub) na pokój. Brak w testach API. */
   ROOMS?: DurableObjectNamespace;
   /** Lista stron (origin) oddzielonych przecinkami, z których przeglądarka może wołać API. */

@@ -88,8 +88,9 @@ Paczki trzyma tabela `skins`; sprzątanie usuwa te, których nie używa już ża
 
 Pokoje znajomych: tabela `rooms`, a członkostwo to kolumna `players.room_id` (jeden pokój naraz). Ranking pokoju nie ma
 własnych wyników – to zapytanie o `bests` ograniczone do graczy pokoju, więc weryfikacja biegów i powtórki działają bez zmian.
-Hasło: PBKDF2-SHA256 z solą (`auth.ts`). Przed zgadywaniem chroni limit: po 20 błędnych hasłach pokój nie przyjmuje
-nikogo do końca 10-minutowego okna (`fail_window`, `fail_count`).
+Hasło: PBKDF2-SHA256 z solą (`auth.ts`). Przed zgadywaniem chronią trzy limity (`429 room_locked`): 10 błędnych haseł
+z jednego konta w 10-minutowym oknie (`players.join_fail_*`), 200 na cały pokój (`rooms.fail_*`) – wysoko, żeby jedna
+osoba nie blokowała innym – i 10 prób na minutę z jednego adresu IP na pokój (`RL_ROOM_JOIN`).
 
 ### Pokój na żywo (lista obecnych)
 
