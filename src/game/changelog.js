@@ -5,6 +5,24 @@
 // Każdy język ma tyle samo punktów, w tej samej kolejności. Tylko to, co zauważy gracz – bez spraw deweloperskich.
 export const CHANGELOG = [
   {
+    v: '0.24.2', date: '2026-12-03',
+    pl: [
+      'Poprawiono bezpieczeństwo gry.',
+    ],
+    en: [
+      'Improved the game’s security.',
+    ],
+    de: [
+      'Die Sicherheit des Spiels wurde verbessert.',
+    ],
+    fr: [
+      'La sécurité du jeu a été améliorée.',
+    ],
+    es: [
+      'Se ha mejorado la seguridad del juego.',
+    ],
+  },
+  {
     v: '0.24.1', date: '2026-12-03',
     pl: [
       'Poprawiono bezpieczeństwo gry.',

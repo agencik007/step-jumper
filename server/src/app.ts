@@ -315,10 +315,13 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const state: SimState | null = run.checkpoint ? JSON.parse(run.checkpoint) : null;
     if (!state?.over) return reject(c, run.id, 'not_over');
     const t = now();
-    if (t - run.issued_at < (state.tick * 1000) / TICK_RATE) return reject(c, run.id, 'too_fast');
+    // bieg z wyścigu nie mógł ruszyć przed startem, choć bilet można wziąć już w odliczaniu (zapas na różnicę zegarów)
+    const match = run.mode === 'match' && run.match_id ? await loadMatch(c.env.DB, run.match_id) : null;
+    const began = match ? Math.max(run.issued_at, match.starts_at - MATCH_CUT_EARLY_MS) : run.issued_at;
+    if (t - began < (state.tick * 1000) / TICK_RATE) return reject(c, run.id, 'too_fast');
     const sc = score(state);
     if (body.score !== sc) return reject(c, run.id, 'score_mismatch');
-    if (run.mode === 'match') return finishMatchRun(c, run, state, sc, char, skin, body);
+    if (run.mode === 'match') return finishMatchRun(c, run, match, state, sc, char, skin, body);
 
     const db = c.env.DB, p = c.var.player, keys = periodKeys(t);
     const prev = new Map(
@@ -580,10 +583,10 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
   }
 
   // Zatwierdzenie biegu z wyścigu: do tabeli wyścigu, nie do rankingu. Znajomi dostają nowy wynik na żywo.
-  async function finishMatchRun(c: Ctx, run: RunRow, state: SimState, sc: number, char: string, skin: string | null, body: Record<string, unknown>) {
+  async function finishMatchRun(c: Ctx, run: RunRow, m: MatchRow | null, state: SimState, sc: number, char: string, skin: string | null, body: Record<string, unknown>) {
     const db = c.env.DB, p = c.var.player, t = now();
-    const m = run.match_id ? await loadMatch(db, run.match_id) : null;
-    if (!m || t > m.ends_at + MATCH_GRACE_MS) return reject(c, run.id, 'match_closed');
+    // tylko członek pokoju wyścigu – kto w trakcie biegu wyszedł albo przeszedł gdzie indziej, tabeli już nie zmienia
+    if (!m || m.room_id !== p.room_id || t > m.ends_at + MATCH_GRACE_MS) return reject(c, run.id, 'match_closed');
     await db.batch([
       db.prepare(
         "UPDATE runs SET status = 'verified', checkpoint = NULL, finished_at = ?, updated_at = ?, score = ?, floor = ?, combo = ?, " +

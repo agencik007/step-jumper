@@ -92,6 +92,33 @@ describe('zakładanie wyścigu', () => {
 });
 
 describe('bilety i biegi wyścigu', () => {
+  test('bilet z odliczania: czas biegu liczy się od startu wyścigu (z zapasem na różnicę zegarów)', async () => {
+    const [a] = await room('Ala');
+    const m = (await newMatch(a)).data.match;
+    const early = await ticket(a, m.id), honest = await ticket(a, m.id);   // oba jeszcze w trakcie odliczania
+    const run = race(early.data.seed, 1);
+    const ms = Math.ceil(run.ticks.length * 1000 / TICK_RATE);
+    srv.clock.now = m.startsAt + ms - MATCH_CUT_EARLY_MS - 1000;
+    expect((await send(a, early.data.runId, run)).data).toEqual({ error: 'rejected', reason: 'too_fast' });
+    srv.clock.now = m.startsAt + ms - 1000;
+    expect((await send(a, honest.data.runId, run)).status).toBe(200);
+  });
+
+  test.each([['wyjściu z pokoju', false], ['przejściu do innego pokoju', true]])('po %s rozpoczęty bieg nie trafia do tabeli', async (_, move) => {
+    const [a, b] = await room('Ala', 'Bartek');
+    const m = (await newMatch(a)).data.match;
+    srv.clock.now = m.startsAt;
+    const t = await ticket(b, m.id);
+    const run = race(t.data.seed, 1);
+    srv.clock.now += Math.ceil(run.ticks.length * 1000 / TICK_RATE) + 1000;
+    await srv.call('DELETE', '/v1/rooms/me', { token: b });
+    if (move) await srv.call('POST', '/v1/rooms', { token: b, json: { name: 'Inny', password: 'tajne123' } });
+    srv.roomEvents.length = 0;
+    expect((await send(b, t.data.runId, run)).data).toEqual({ error: 'rejected', reason: 'match_closed' });
+    expect((await results(a, m.id)).data.entries).toEqual([]);
+    expect(srv.roomEvents).toEqual([]);
+  });
+
   test('wszyscy grają na tej samej wieży; limit kroków liczony od startu do końca', async () => {
     const [a, b] = await room('Ala', 'Bartek');
     const m = (await newMatch(a)).data.match;

@@ -59,9 +59,10 @@ Uwierzytelnianie: `Authorization: Bearer <playerId>.<sekret>` (token z `POST /v1
 | `GET /v1/rooms/me/matches/:id` | tabela wyścigu; `final` po 20 s od końca (czas na ostatnie biegi) – wtedy zapisana w `match_results` i już się nie zmienia | `{match: M, final, now, entries: [{place, nick, tag, score, runs, floor, combo, me?}]}` · `404 match_not_found` |
 
 Powody odrzucenia biegu (`reason`): `corrupt`, `empty_chunk`, `chunk_too_long`, `short_chunk`, `inputs_after_end`,
-`not_over`, `score_mismatch`, `too_fast` (bieg krótszy w czasie rzeczywistym niż liczba kroków / 120), `sim_version`, `too_long`
+`not_over`, `score_mismatch`, `too_fast` (bieg krótszy w czasie rzeczywistym niż liczba kroków / 120; w wyścigu czas liczy się
+najwcześniej od 3 s przed startem), `sim_version`, `too_long`
 (także bieg z wyścigu dłuższy niż `maxTicks`), `cut_early` (ucięcie zegarem przed końcem wyścigu), `match_closed` (bieg z wyścigu
-zatwierdzany po czasie na wysyłkę).
+zatwierdzany po czasie na wysyłkę albo przez gracza, który nie jest już w pokoju wyścigu).
 
 `M = {id, scoring, minutes, startsAt, endsAt, by: {nick, tag}}` – czasy w ms od epoki, w zegarze serwera (`now` w odpowiedzi
 pozwala grze ustawić swój zegar wyścigu).
