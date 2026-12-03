@@ -14,10 +14,12 @@ export const UIBOX = {
   news: { x: 10, y: 44, w: 92, h: 28 },                   // NOWOŚCI (lista zmian)
   rules: { x: 10, y: 78, w: 92, h: 28 },                  // ZASADY GRY
   creator: { x: 10, y: 112, w: 92, h: 28 },               // KREATOR postaci
+  daily: { x: 10, y: 150, w: 92, h: 44 },                 // WIEŻA DNIA: nazwa i czas do nowej wieży
   update: { x: 538, y: 44, w: 92, h: 38 },                // PRZEŁADUJ – tylko gdy na serwerze jest nowa wersja
   live: { x: 538, y: 90, w: 92 },                         // pokój znajomych: DOŁĄCZ / UTWÓRZ albo kto gra i OPUŚĆ (game.roomPanel)
   // ranking
-  tab: (i) => ({ x: 104 + i * 110, y: 64, w: 102, h: 28 }),
+  tab: (i) => ({ x: 37 + i * 114, y: 68, w: 110, h: 28 }),
+  towerDay: { x: 538, y: 104, w: 92, h: 54 },             // zakładka WIEŻA: DZIŚ (górna połowa) / WCZORAJ, obok tabeli
   list: { x: 110, y: 102, w: 420, h: 276 },
   boardRow: (i) => ({ x: 118, y: 131 + i * 23, w: 404, h: 22 }),   // wiersz rankingu (miejsca 1–3: dotknięcie = powtórka)
   boardChar: (i) => ({ x: 278, y: 133 + i * 23, w: 58, h: 18 }),    // „⬇ POSTAĆ” w wierszu 1–3 (własna postać gracza)
@@ -31,7 +33,7 @@ export const UIBOX = {
   recapBoard: { x: 160, y: 418, w: 150, h: 32 }, recapNext: { x: 330, y: 418, w: 150, h: 32 },
   nick: { x: 130, y: 422, w: 250, h: 32 }, back: { x: 390, y: 422, w: 120, h: 32 },
   // ranking, lewy górny róg: WSZYSCY / POKÓJ – tylko dla gracza w pokoju znajomych
-  scope: { x: 10, y: 10, w: 92, h: 60 },                  // jeden przełącznik: górna połowa WSZYSCY, dolna POKÓJ
+  scope: { x: 10, y: 10, w: 92, h: 54 },                  // jeden przełącznik: górna połowa WSZYSCY, dolna POKÓJ
   // WYŚCIG (stan 'race'): ustawienia – czas (MATCH_MINUTES) i punktacja (SCORINGS), START, WRÓĆ; wyniki – REWANŻ, MENU
   raceMin: (i) => ({ x: 148 + i * 88, y: 146, w: 80, h: 36 }),
   raceScore: (i) => ({ x: 148 + i * 176, y: 232, w: 168, h: 36 }),
@@ -39,7 +41,10 @@ export const UIBOX = {
   raceAgain: { x: 160, y: 418, w: 150, h: 32 }, raceMenu: { x: 330, y: 418, w: 150, h: 32 },
   overRace: { x: 180, y: 420, w: 280, h: 28 },             // koniec biegu: DOŁĄCZ DO WYŚCIGU, gdy w pokoju trwa wyścig
 };
-export const PERIODS = ['day', 'week', 'lastweek', 'all'];
+/** Zakładki rankingu; wieża dnia ma jedną zakładkę z przełącznikiem DZIŚ / WCZORAJ. */
+export const PERIODS = ['day', 'week', 'lastweek', 'all', 'tower'];
+/** Wszystkie rankingi w kolejności ← → (klawisze, pad): za dzisiejszą wieżą stoi wczorajsza. */
+export const BOARD_KINDS = [...PERIODS, 'lasttower'];
 /** Ekran tytułowy: najwyżej tylu znajomych w panelu pokoju (reszta jako „+n”). */
 export const LIVE_ROWS = 6;
 /** Strony opcji z samym tekstem (NOWOŚCI, ZASADY GRY): nic do wybrania, tylko przewijanie, jednolite tło bez mapy. */

@@ -381,7 +381,8 @@ function handlePad(p, B) {
       else if (nav === 'up' || nav === 'down') game.pick('style', nav === 'up' ? -1 : 1);
       if (A || START) game.start();
       else if (Y) game.openBoard();
-      else if (X || SEL) game.openSettings();
+      else if (X) game.openSettings();
+      else if (SEL) game.startDaily();                    // WIEŻA DNIA
       else if (LB) game.openNews();
       else if (LT) game.openRules();
       else if (RT) game.openCreator();
@@ -489,6 +490,7 @@ function onKey(e) {
     if (free && code === 'KeyH') { game.openRules(); return; }
     if (free && code === 'KeyK') { game.openCreator(); return; }
     if (free && code === 'KeyU') { game.reloadGame(); return; }
+    if (free && code === 'KeyE') { game.startDaily(); return; }       // WIEŻA DNIA
     // pokój znajomych: J – dołącz, C – utwórz (poza pokojem), L – opuść (w pokoju, dwa razy)
     if (free && code === 'KeyJ') { game.openRoomForm('join'); return; }
     if (free && code === 'KeyC') { game.openRoomForm('create'); return; }

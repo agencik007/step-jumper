@@ -13,7 +13,7 @@ import {
 } from './match';
 import type { MatchRun, Scoring } from './match';
 import { checkNick, checkRoomName } from './nick';
-import { boardKey, isBoardKind, periodKeys } from './periods';
+import { boardKey, dayClosed, dayEnd, isBoardKind, periodKeys, towerDay } from './periods';
 import type { PeriodKind } from './periods';
 import { CHUNK_TICKS, MAX_CHUNKS, Rejected, verifyChunk } from './verify';
 
@@ -24,6 +24,8 @@ const HOUR = 3_600_000;
 const MAX_TICKETS_PER_HOUR = 180;   // krótkie biegi i szybkie restarty są w tej grze normalne
 const MAX_OPEN_TICKETS = 5;
 const MAX_OPEN_MATCH_TICKETS = 2;
+// zapas gry (2) plus bieg w trakcie i biegi czekające na wysłanie – usunięcie któregoś z nich zgubiłoby wynik
+const MAX_OPEN_DAILY_TICKETS = 6;
 const MAX_CHUNK_BYTES = 4 * CHUNK_TICKS;   // porcja to w najgorszym razie 2 bajty na krok
 const TOP_DEFAULT = 50, TOP_MAX = 100, NEIGHBOURS = 5;
 const ID_RE = /^[a-z0-9_-]{1,24}$/;
@@ -82,7 +84,7 @@ const playerTag = (id: string) => id.slice(0, 4).toUpperCase();
 interface RunRow {
   id: string; player_id: string; seed: number; sim_version: number; status: string;
   issued_at: number; next_seq: number; checkpoint: string | null;
-  mode: string; match_id: string | null; max_ticks: number | null;
+  mode: string; match_id: string | null; max_ticks: number | null; day: string | null;
 }
 /** Wyścig w pokoju (tabela matches). */
 interface MatchRow {
@@ -191,7 +193,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const body = await readJson(c);
     if (body.simVersion !== SIM_VERSION) throw fail(409, 'update_required', { simVersion: SIM_VERSION });
     const mode = body.mode ?? 'classic';
-    if (mode !== 'classic' && mode !== 'match') throw fail(400, 'bad_request');
+    if (mode !== 'classic' && mode !== 'match' && mode !== 'daily') throw fail(400, 'bad_request');
     const p = c.var.player, db = c.env.DB, t = now();
     if (p.banned) throw fail(403, 'banned');
     // bilet na bieg w wyścigu: wieża wyścigu i limit kroków do jego końca (sprawdzamy przed liczeniem limitu biletów)
@@ -226,6 +228,16 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
         match: match.id, maxTicks: limit, startsAt: match.starts_at, endsAt: match.ends_at, now: t,
       }, 201);
     }
+    if (mode === 'daily') {
+      const day = towerDay(t), seed = await towerSeed(db, day, t);
+      await db.batch([
+        db.prepare("INSERT INTO runs (id, player_id, mode, seed, sim_version, status, issued_at, updated_at, day) VALUES (?, ?, 'daily', ?, ?, 'issued', ?, ?, ?)")
+          .bind(id, p.id, seed, SIM_VERSION, t, t, day),
+        db.prepare("DELETE FROM runs WHERE id IN (SELECT id FROM runs WHERE player_id = ? AND mode = 'daily' AND status = 'issued' ORDER BY issued_at DESC LIMIT -1 OFFSET ?)")
+          .bind(p.id, MAX_OPEN_DAILY_TICKETS),
+      ]);
+      return c.json({ runId: id, seed, simVersion: SIM_VERSION, chunkTicks: CHUNK_TICKS, day, endsAt: dayEnd(day), now: t }, 201);
+    }
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
     await db.batch([
       db.prepare("INSERT INTO runs (id, player_id, mode, seed, sim_version, status, issued_at, updated_at) VALUES (?, ?, ?, ?, ?, 'issued', ?, ?)")
@@ -237,9 +249,16 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     return c.json({ runId: id, seed, simVersion: SIM_VERSION, chunkTicks: CHUNK_TICKS }, 201);
   });
 
+  /** Ziarno wieży dnia: pierwszy, kto o nią poprosi, losuje je raz dla wszystkich. */
+  async function towerSeed(db: D1Database, day: string, t: number): Promise<number> {
+    await db.prepare('INSERT OR IGNORE INTO daily_towers (day, seed, sim_version, created_at) VALUES (?, ?, ?, ?)')
+      .bind(day, crypto.getRandomValues(new Uint32Array(1))[0], SIM_VERSION, t).run();
+    return (await db.prepare('SELECT seed FROM daily_towers WHERE day = ?').bind(day).first<{ seed: number }>())!.seed;
+  }
+
   async function loadRun(c: Ctx): Promise<RunRow> {
     const run = await c.env.DB.prepare(
-      'SELECT id, player_id, seed, sim_version, status, issued_at, next_seq, checkpoint, mode, match_id, max_ticks FROM runs WHERE id = ? AND player_id = ?',
+      'SELECT id, player_id, seed, sim_version, status, issued_at, next_seq, checkpoint, mode, match_id, max_ticks, day FROM runs WHERE id = ? AND player_id = ?',
     )
       .bind(c.req.param('id'), c.var.player.id).first<RunRow>();
     if (!run) throw fail(404, 'not_found');
@@ -303,6 +322,66 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     return r!.rank;
   }
 
+  /** Dane zweryfikowanego biegu potrzebne do zapisania wyniku. */
+  interface Verified { run: RunRow; state: SimState; sc: number; char: string; skin: string | null; body: Record<string, unknown>; t: number }
+
+  const markVerified = (db: D1Database, v: Verified) => db.prepare(
+    "UPDATE runs SET status = 'verified', checkpoint = NULL, finished_at = ?, updated_at = ?, score = ?, floor = ?, combo = ?, " +
+    'char_id = ?, skin = ?, style_id = ?, control = ?, app_version = ? WHERE id = ?',
+  ).bind(v.t, v.t, v.sc, v.state.maxFloor, v.state.bestCombo, v.char, v.skin, optText(v.body.style, 24), optText(v.body.control, 24), optText(v.body.appVersion, 32), v.run.id);
+
+  /** Najlepsze wyniki w podanych okresach (zmienia je tylko lepszy) i usunięcie zapisów, które nie są już niczyim najlepszym. */
+  function saveBests(db: D1Database, v: Verified, playerId: string, periods: string[]): D1PreparedStatement[] {
+    const upsert = db.prepare(
+      'INSERT INTO bests (period, player_id, score, floor, combo, char_id, skin, run_id, achieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
+      'ON CONFLICT (period, player_id) DO UPDATE SET score = excluded.score, floor = excluded.floor, combo = excluded.combo, ' +
+      // uprawnienie do wysłania paczki zostaje przy tej samej paczce, nowa musi na nie zasłużyć
+      'skin_ok = CASE WHEN bests.skin IS excluded.skin THEN bests.skin_ok ELSE 0 END, ' +
+      'char_id = excluded.char_id, skin = excluded.skin, run_id = excluded.run_id, achieved_at = excluded.achieved_at WHERE excluded.score > bests.score',
+    );
+    return [
+      ...periods.map((period) => upsert.bind(period, playerId, v.sc, v.state.maxFloor, v.state.bestCombo, v.char, v.skin, v.run.id, v.t)),
+      // powtórki trzymamy tylko dla biegów, które są czyimś najlepszym wynikiem (ten bieg albo wyparte nim starsze)
+      db.prepare(
+        'DELETE FROM run_chunks WHERE run_id IN (SELECT id FROM runs WHERE player_id = ?1) AND run_id NOT IN (SELECT run_id FROM bests WHERE player_id = ?1)',
+      ).bind(playerId),
+    ];
+  }
+
+  /**
+   * Bieg z własną postacią wszedł do najlepszej trójki (w okresach top), a serwer nie ma jeszcze tej paczki – gra ją
+   * dośle (PUT /v1/skins/:hash). Prawo do wysłania zapisujemy od razu: paczka może przyjść, gdy ranking będzie już inny.
+   */
+  async function requestSkin(db: D1Database, playerId: string, skin: string | null, top: string[]): Promise<boolean> {
+    if (!skin || !top.length || (await db.prepare('SELECT 1 FROM skins WHERE hash = ?').bind(skin).first())) return false;
+    await db.batch(top.map((period) => db.prepare('UPDATE bests SET skin_ok = 1 WHERE period = ? AND player_id = ? AND skin = ?').bind(period, playerId, skin)));
+    return true;
+  }
+
+  // Zatwierdzenie biegu z wieży dnia: tylko do tabeli wieży z dnia biletu (nie do rankingów i nie do pokoju na żywo).
+  async function finishDailyRun(c: Ctx, v: Verified) {
+    const db = c.env.DB, p = c.var.player, day = v.run.day!, period = `T:${day}`;
+    if (dayClosed(day, v.t)) return reject(c, v.run.id, 'day_closed');
+    // wspólna wieża pozwalałaby wysłać jeden dobry zapis z wielu kont – ten sam wynik w tym samym kroku u kogoś innego to kopia
+    if (v.sc > 0 && (await db.prepare("SELECT 1 FROM runs WHERE day = ? AND score = ? AND ticks = ? AND status = 'verified' AND player_id != ?")
+      .bind(day, v.sc, v.state.tick, p.id).first())) return reject(c, v.run.id, 'copy');
+    const mine = () => db.prepare('SELECT score, achieved_at FROM bests WHERE period = ? AND player_id = ?').bind(period, p.id)
+      .first<{ score: number; achieved_at: number }>();
+    const old = await mine();
+    await db.batch([markVerified(db, v), ...saveBests(db, v, p.id, [period])]);
+    const best = (await mine())!, improved = !old || v.sc > old.score;
+    const rank = await rankOf(db, period, { ...best, player_id: p.id });
+    const total = (await db.prepare('SELECT COUNT(*) AS n FROM bests b JOIN players q ON q.id = b.player_id WHERE b.period = ? AND q.banned = 0')
+      .bind(period).first<{ n: number }>())!.n;
+    // wynik gracza tuż nad moim najlepszym – tyle brakuje do wyższego miejsca
+    const above = rank > 1 ? (await db.prepare(BOARD_SELECT).bind(period, 1, rank - 2).first<BoardRow>())?.score ?? null : null;
+    const needSkin = await requestSkin(db, p.id, v.skin, improved && rank <= REPLAY_TOP ? [period] : []);
+    return c.json({
+      status: 'verified', score: v.sc, floor: v.state.maxFloor, combo: v.state.bestCombo, ticks: v.state.tick,
+      daily: { day, improved, rank, total, best: best.score, above }, ...(needSkin ? { needSkin } : {}),
+    });
+  }
+
   // Zatwierdzenie biegu: symulacja musi dojść do końca gry, a wynik zgadzać się z tym, który widział gracz.
   app.post('/v1/runs/:id/finish', requirePlayer, async (c) => {
     const run = await loadRun(c);
@@ -322,30 +401,15 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const sc = score(state);
     if (body.score !== sc) return reject(c, run.id, 'score_mismatch');
     if (run.mode === 'match') return finishMatchRun(c, run, match, state, sc, char, skin, body);
+    const v: Verified = { run, state, sc, char, skin, body, t };
+    if (run.mode === 'daily') return finishDailyRun(c, v);
 
     const db = c.env.DB, p = c.var.player, keys = periodKeys(t);
     const prev = new Map(
       (await db.prepare('SELECT period, score, achieved_at FROM bests WHERE player_id = ? AND period IN (?, ?, ?)')
         .bind(p.id, keys.all, keys.week, keys.day).all<{ period: string; score: number; achieved_at: number }>()).results.map((r) => [r.period, r]),
     );
-    const upsert = db.prepare(
-      'INSERT INTO bests (period, player_id, score, floor, combo, char_id, skin, run_id, achieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
-      'ON CONFLICT (period, player_id) DO UPDATE SET score = excluded.score, floor = excluded.floor, combo = excluded.combo, ' +
-      // uprawnienie do wysłania paczki zostaje przy tej samej paczce, nowa musi na nie zasłużyć
-      'skin_ok = CASE WHEN bests.skin IS excluded.skin THEN bests.skin_ok ELSE 0 END, ' +
-      'char_id = excluded.char_id, skin = excluded.skin, run_id = excluded.run_id, achieved_at = excluded.achieved_at WHERE excluded.score > bests.score',
-    );
-    await db.batch([
-      db.prepare(
-        "UPDATE runs SET status = 'verified', checkpoint = NULL, finished_at = ?, updated_at = ?, score = ?, floor = ?, combo = ?, " +
-        'char_id = ?, skin = ?, style_id = ?, control = ?, app_version = ? WHERE id = ?',
-      ).bind(t, t, sc, state.maxFloor, state.bestCombo, char, skin, optText(body.style, 24), optText(body.control, 24), optText(body.appVersion, 32), run.id),
-      ...PERIODS.map((k) => upsert.bind(keys[k], p.id, sc, state.maxFloor, state.bestCombo, char, skin, run.id, t)),
-      // powtórki trzymamy tylko dla biegów, które są czyimś najlepszym wynikiem (ten bieg albo wyparte nim starsze)
-      db.prepare(
-        'DELETE FROM run_chunks WHERE run_id IN (SELECT id FROM runs WHERE player_id = ?1) AND run_id NOT IN (SELECT run_id FROM bests WHERE player_id = ?1)',
-      ).bind(p.id),
-    ]);
+    await db.batch([markVerified(db, v), ...saveBests(db, v, p.id, PERIODS.map((k) => keys[k]))]);
 
     const improved = {} as Record<PeriodKind, boolean>, ranks = {} as Record<PeriodKind, number>;
     for (const k of PERIODS) {
@@ -353,13 +417,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
       improved[k] = !old || sc > old.score;
       ranks[k] = await rankOf(db, keys[k], improved[k] ? { score: sc, achieved_at: t, player_id: p.id } : { ...old!, player_id: p.id });
     }
-    // bieg z własną postacią wszedł do najlepszej trójki, a serwer nie ma jeszcze tej paczki – gra ją dośle (PUT /v1/skins/:hash)
-    const top = PERIODS.filter((k) => improved[k] && ranks[k] <= REPLAY_TOP);
-    const needSkin = !!skin && top.length > 0 && !(await db.prepare('SELECT 1 FROM skins WHERE hash = ?').bind(skin).first());
-    // prawo do wysłania zapisujemy teraz – paczka może przyjść później, gdy ranking będzie już inny
-    if (needSkin) {
-      await db.batch(top.map((k) => db.prepare('UPDATE bests SET skin_ok = 1 WHERE period = ? AND player_id = ? AND skin = ?').bind(keys[k], p.id, skin)));
-    }
+    const needSkin = await requestSkin(db, p.id, skin, PERIODS.filter((k) => improved[k] && ranks[k] <= REPLAY_TOP).map((k) => keys[k]));
     // pokój znajomych: wynik idzie do znajomych na żywo, ale tylko gdy coś znaczy – najlepszy dziś (stąd też rekord
     // życiowy, rekord pokoju i wyprzedzenie kogoś w tygodniu). Co gorszego niż rekord dnia – znajomych nie zajmuje.
     if (p.room_id && improved.day) {
@@ -391,10 +449,12 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     'ORDER BY b.score DESC, b.achieved_at ASC, b.player_id ASC LIMIT ? OFFSET ?';
   const ROOM_BOARD_SELECT = BOARD_SELECT.replace('WHERE b.period = ?', 'WHERE b.period = ? AND p.room_id = ?')
     .replace(' LIMIT ? OFFSET ?', ` LIMIT ${ROOM_MAX_MEMBERS}`);
-  const entry = (r: BoardRow, rank: number) => ({
+  /** Powtórki z wieży dnia są ukryte, póki można na niej jeszcze wysłać bieg (zapis dałoby się skopiować). */
+  const replaysOpen = (period: string) => !period.startsWith('T:') || dayClosed(period.slice(2), now());
+  const entry = (r: BoardRow, rank: number, replays = true) => ({
     rank, nick: r.nick, tag: playerTag(r.player_id), score: r.score, floor: r.floor, combo: r.combo, char: r.char_id, country: r.country,
     // najlepsza trójka: identyfikator biegu do obejrzenia (GET /v1/replays/:id)
-    ...(rank <= REPLAY_TOP && r.has_replay ? { replay: r.run_id } : {}),
+    ...(replays && rank <= REPLAY_TOP && r.has_replay ? { replay: r.run_id } : {}),
     // i własna postać do wczytania w grze (GET /v1/skins/:hash)
     ...(rank <= REPLAY_TOP && r.skin && r.has_skin ? { skin: r.skin } : {}),
   });
@@ -409,7 +469,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const limit = Math.min(TOP_MAX, Math.max(1, Number(c.req.query('limit')) || TOP_DEFAULT));
     const { results } = await c.env.DB.prepare(BOARD_SELECT).bind(period, limit, 0).all<BoardRow>();
     c.header('cache-control', 'public, max-age=30');
-    return c.json({ period, entries: results.map((r, i) => entry(r, i + 1)) });
+    return c.json({ period, entries: results.map((r, i) => entry(r, i + 1, replaysOpen(period))) });
   });
 
   app.get('/v1/leaderboards/:period/me', requirePlayer, async (c) => {
@@ -421,7 +481,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const rank = await rankOf(db, period, { ...mine, player_id: me });
     const offset = Math.max(0, rank - 1 - NEIGHBOURS);
     const { results } = await db.prepare(BOARD_SELECT).bind(period, 2 * NEIGHBOURS + 1, offset).all<BoardRow>();
-    return c.json({ period, rank, entries: results.map((r, i) => ({ ...entry(r, offset + i + 1), me: r.player_id === me })) });
+    return c.json({ period, rank, entries: results.map((r, i) => ({ ...entry(r, offset + i + 1, replaysOpen(period)), me: r.player_id === me })) });
   });
 
   // ───────────────────────── pokoje znajomych ─────────────────────────
@@ -552,7 +612,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     c.header('cache-control', 'private, no-store');
     const period = periodParam(c), room = await myRoom(c), me = c.var.player.id;
     const { results } = await c.env.DB.prepare(ROOM_BOARD_SELECT).bind(period, room.id).all<BoardRow>();
-    const entries = results.map((r, i) => ({ ...entry(r, i + 1), ...(r.player_id === me ? { me: true } : {}) }));
+    const entries = results.map((r, i) => ({ ...entry(r, i + 1, replaysOpen(period)), ...(r.player_id === me ? { me: true } : {}) }));
     return c.json({ period, room: { name: room.name }, rank: entries.find((e) => e.me)?.rank ?? null, entries });
   });
 
@@ -588,10 +648,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     // tylko członek pokoju wyścigu – kto w trakcie biegu wyszedł albo przeszedł gdzie indziej, tabeli już nie zmienia
     if (!m || m.room_id !== p.room_id || t > m.ends_at + MATCH_GRACE_MS) return reject(c, run.id, 'match_closed');
     await db.batch([
-      db.prepare(
-        "UPDATE runs SET status = 'verified', checkpoint = NULL, finished_at = ?, updated_at = ?, score = ?, floor = ?, combo = ?, " +
-        'char_id = ?, skin = ?, style_id = ?, control = ?, app_version = ? WHERE id = ?',
-      ).bind(t, t, sc, state.maxFloor, state.bestCombo, char, skin, optText(body.style, 24), optText(body.control, 24), optText(body.appVersion, 32), run.id),
+      markVerified(db, { run, state, sc, char, skin, body, t }),
       db.prepare('DELETE FROM run_chunks WHERE run_id = ?').bind(run.id),   // bez powtórek
     ]);
     const table = standings(await matchRuns(db, m.id), m.scoring, budgetTicks(m));
@@ -675,13 +732,13 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const run = await db.prepare(
       'SELECT r.id, r.seed, r.sim_version, r.next_seq, r.ticks, r.score, r.floor, r.combo, r.char_id, r.style_id, r.finished_at, ' +
       'EXISTS (SELECT 1 FROM skins s WHERE s.hash = r.skin) AS has_skin, r.skin, ' +
-      'p.id AS player_id, p.nick, p.banned FROM runs r JOIN players p ON p.id = r.player_id WHERE r.id = ? AND r.status = \'verified\'',
+      'r.day, p.id AS player_id, p.nick, p.banned FROM runs r JOIN players p ON p.id = r.player_id WHERE r.id = ? AND r.status = \'verified\'',
     ).bind(id).first<{
       id: string; seed: number; sim_version: number; next_seq: number; ticks: number; score: number; floor: number; combo: number;
       char_id: string; style_id: string | null; finished_at: number; player_id: string; nick: string | null; banned: number;
-      skin: string | null; has_skin: number;
+      skin: string | null; has_skin: number; day: string | null;
     }>();
-    if (!run || run.banned) throw fail(404, 'not_found');
+    if (!run || run.banned || (run.day && !dayClosed(run.day, now()))) throw fail(404, 'not_found');
     const { results } = await db.prepare('SELECT seq, data FROM run_chunks WHERE run_id = ? ORDER BY seq').bind(id).all<{ seq: number; data: ArrayBuffer | number[] }>();
     if (results.length !== run.next_seq || results.some((r, i) => r.seq !== i)) throw fail(404, 'not_found');
     c.header('cache-control', 'public, max-age=86400');

@@ -4,15 +4,15 @@
 // Opis ekranu to lista części [klucz, tekst] (np. ekran, wybrany wiersz, objaśnienie). Po zmianie ekranu czytamy
 // wszystkie części, a potem tylko te, które się zmieniły – czytnik słyszy wybór w menu, nową wartość, wynik biegu,
 // a nie powtarza ciągle tego samego. Komunikaty z gry (game.say) i stan biegu (klawisz I) idą osobno.
-import { PERIODS } from './layout.js';
+import { BOARD_KINDS } from './layout.js';
 import { CHANGELOG } from './changelog.js';
 import { rulesText } from './rules.js';
 import { CHARS } from './characters.js';
 import { STYLES } from './gfx.js';
-import { fmt, fmtLeft, fmtWhen, periodEnd } from './format.js';
+import { fmt, fmtDay, fmtLeft, fmtWhen, periodEnd } from './format.js';
 import { lang, t } from './i18n.js';
 import { binds, ctrl, keyLabel } from './input.js';
-import { netLine } from './render.js';
+import { boardEmpty, boardEnds, netLine } from './render.js';
 import { update } from './update.js';
 import { MATCH_GRACE_MS, live, online } from '../net';
 import { fmtClock } from './race.js';
@@ -122,6 +122,7 @@ function describe(g) {
   const s = g.state;
   if (s === 'title') {
     return [['screen', t('sr.title')], ['char', charLine(g)], ['map', mapLine(g)],
+      ['daily', g.online.enabled ? t('sr.daily') : ''],
       ['update', update.available ? t('sr.update', { v: update.available }) : ''], ['live', roomLine(g)]];
   }
   if (s === 'play') return [['screen', t('sr.play')]];
@@ -135,8 +136,9 @@ function describe(g) {
   }
   if (s === 'over') {
     const sim = g.sim;
+    const best = g.daily ? g.dailyScore() : g.best.score;
     return [
-      ['screen', `${t('sr.over', { score: fmt(g.score), floor: fmt(sim.maxFloor), combo: sim.bestCombo, best: fmt(g.best.score) })}${g.newBest ? ` ${t('sr.newBest')}` : ''} ${t('sr.again')}`],
+      ['screen', `${g.daily ? `${t('daily.title')}, ${fmtDay(g.daily)}. ` : ''}${t('sr.over', { score: fmt(g.score), floor: fmt(sim.maxFloor), combo: sim.bestCombo, best: fmt(best) })}${g.newBest ? ` ${t('sr.newBest')}` : ''} ${t('sr.again')}`],
       ['net', netLine(g.net)?.[0] ?? ''],
       ['race', g.raceOpen ? t('sr.raceOpenOver', { min: g.raceInvite.minutes }) : ''],
     ];
@@ -150,12 +152,13 @@ function describe(g) {
     else if (d?.top) {
       list = d.top.entries.length
         ? d.top.entries.slice(0, 5).map((e) => t('sr.boardRow', { rank: e.rank, name: name(e), score: fmt(e.score), floor: fmt(e.floor) })).join('; ')
-        : t(b.kind === 'day' ? 'board.emptyDay' : 'board.empty');
+        : t(boardEmpty(b.kind));
       if (d.me?.rank) list += `. ${t('board.place', { rank: d.me.rank })}`;
     }
     const sel = b.sel >= 0 ? d?.top?.entries.find((e) => e.rank === b.sel + 1) : null;
-    const end = periodEnd(b.kind), tab = t(`period.${PERIODS.includes(b.kind) ? b.kind : 'week'}`);
-    const ends = end && g.online.enabled ? t(b.kind === 'day' ? 'board.endsDay' : 'board.endsWeek', { when: fmtWhen(end), left: fmtLeft(end) }) : '';
+    const end = periodEnd(b.kind), kind = BOARD_KINDS.includes(b.kind) ? b.kind : 'week';
+    const tab = g.towerBoard ? `${t('period.tower')}: ${t(kind === 'tower' ? 'period.day' : 'daily.yesterday')}` : t(`period.${kind}`);
+    const ends = end && g.online.enabled ? t(boardEnds(b.kind), { when: fmtWhen(end), left: fmtLeft(end) }) : kind === 'lasttower' ? t('board.lastTower') : '';
     const screen = room ? t('room.boardTitle', { name: g.online.room.name }) : t('board.title');
     return [['screen', g.online.room ? `${screen}. ${t('sr.boardScope')}` : screen], ['tab', ends ? `${tab}. ${ends}` : tab], ['list', list],
       ['sel', sel ? `${t('sr.boardSel', { rank: sel.rank, name: name(sel) })}${sel.skin ? ` ${t('sr.boardChar')}` : ''}` : '']];

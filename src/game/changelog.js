@@ -5,6 +5,34 @@
 // Każdy język ma tyle samo punktów, w tej samej kolejności. Tylko to, co zauważy gracz – bez spraw deweloperskich.
 export const CHANGELOG = [
   {
+    v: '0.25.0', date: '2026-12-03',
+    pl: [
+      'WIEŻA DNIA: nowy przycisk pod KREATOREM (klawisz E, SELECT na padzie). Przez całą dobę wszyscy grają na tej samej wieży, prób jest bez limitu, a liczy się najlepszy wynik.',
+      'W RANKINGU nowa zakładka WIEŻA z przełącznikiem DZIŚ / WCZORAJ; powtórki najlepszej trójki obejrzysz, gdy dzień się zamknie.',
+      'Wyniki z wieży dnia mają własną tabelę i nie zmieniają zwykłych rankingów ani twojego rekordu. Szczegóły w ZASADACH GRY.',
+    ],
+    en: [
+      'DAILY TOWER: a new button under CREATOR (E key, SELECT on a pad). For a whole day everyone plays the same tower, attempts are unlimited and your best score counts.',
+      'The LEADERBOARD has a new TOWER tab with a TODAY / YESTERDAY switch; you can watch replays of the top three once the day closes.',
+      'Daily tower scores have their own table and don’t change the regular rankings or your best. Details in HOW TO PLAY.',
+    ],
+    de: [
+      'TAGESTURM: ein neuer Knopf unter EDITOR (Taste E, SELECT am Gamepad). Einen Tag lang spielen alle auf demselben Turm, du hast beliebig viele Versuche, und dein bestes Ergebnis zählt.',
+      'In der RANGLISTE gibt es den neuen Reiter TURM mit dem Schalter HEUTE / GESTERN; Wiederholungen der besten drei kannst du ansehen, wenn der Tag geschlossen ist.',
+      'Ergebnisse vom Tagesturm haben eine eigene Tabelle und ändern weder die normalen Ranglisten noch deinen Rekord. Mehr in den SPIELREGELN.',
+    ],
+    fr: [
+      'TOUR DU JOUR : un nouveau bouton sous CRÉATEUR (touche E, SELECT à la manette). Pendant toute une journée, tout le monde joue sur la même tour, les essais sont illimités et votre meilleur score compte.',
+      'Le CLASSEMENT a un nouvel onglet TOUR avec un sélecteur AUJOURD’HUI / HIER ; les replays des trois premiers sont visibles une fois la journée close.',
+      'Les scores de la tour du jour ont leur propre tableau et ne changent ni les classements habituels ni votre record. Détails dans les RÈGLES DU JEU.',
+    ],
+    es: [
+      'TORRE DEL DÍA: un botón nuevo bajo CREADOR (tecla E, SELECT en el mando). Durante todo un día todos juegan en la misma torre, los intentos son ilimitados y cuenta tu mejor puntuación.',
+      'El RANKING tiene una pestaña nueva, TORRE, con el selector HOY / AYER; podrás ver las repeticiones de los tres primeros cuando se cierre el día.',
+      'Las puntuaciones de la torre del día tienen su propia tabla y no cambian los rankings normales ni tu récord. Más en REGLAS.',
+    ],
+  },
+  {
     v: '0.24.2', date: '2026-12-03',
     pl: [
       'Poprawiono bezpieczeństwo gry.',

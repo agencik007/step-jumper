@@ -126,6 +126,11 @@ Bez sieci gra działa normalnie: bieg bez biletu jest poza rankingiem, a wynik b
   gdy ocierają się o ściany.
   Nagrody są czysto wizualne – symulacja i weryfikacja biegów się nie zmieniają. W trybie DEV `?crown=1|2|3` w adresie
   zakłada koronę bez rankingu.
+- **WIEŻA DNIA** (przycisk pod KREATOREM, klawisz **E**, SELECT na padzie): przez dobę UTC wszyscy grają na tej samej wieży
+  (jedno ziarno z serwera, tabela `daily_towers`), prób bez limitu, liczy się najlepszy wynik. Biegi idą tylko do tabeli wieży
+  (RANKING → WIEŻA, DZIŚ / WCZORAJ) – nie do DZIŚ / TYDZIEŃ / OGÓŁEM ani do rekordu. Bieg przyjmowany do godziny po północy;
+  dopiero potem widać powtórki trójki (wcześniej dałoby się skopiować zapis lidera), a bieg o tym samym wyniku w tym samym
+  kroku co cudzy serwer odrzuca jako kopię. Gra trzyma 2 bilety w zapasie na brak sieci.
 - **Powtórki**: wiersze 1–3 w rankingu (dotknięcie albo klawisze 1–3) odtwarzają bieg tego gracza na jego wieży, postaci
   i mapie – start / pauza (Spacja, P), stop (S), tempo 1× / 2× / 4× (← →), wyjście (Esc), na końcu ekran „KONIEC POWTÓRKI”.
 - **Podsumowanie tygodnia**: po zamknięciu tygodnia, przy pierwszym uruchomieniu gra raz pokazuje podium najlepszej trójki

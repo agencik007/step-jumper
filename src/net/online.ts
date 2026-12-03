@@ -7,16 +7,18 @@
 // Protokół: server/README.md.
 import { SIM_VERSION, decodeInputs, encodeInputs } from '../sim';
 import { sha256hex } from '../../server/src/auth';
-import { weekKey } from '../../server/src/periods';
+import { DAILY_GRACE_MS, weekKey } from '../../server/src/periods';
 import { MATCH_GRACE_MS } from '../../server/src/match';
 
 const DAY = 86_400_000;
 export const TICKET_RESERVE = 3;
 /** Serwer kasuje niewykorzystane bilety po 7 dniach – klient wyrzuca je dzień wcześniej. */
 export const TICKET_MAX_AGE = 6 * DAY;
+/** Zapas biletów na dzisiejszą wieżę dnia (jedno ziarno, więc starczy mało). */
+export const DAILY_RESERVE = 2;
 const MAX_QUEUE = 20;
 const TIMEOUT_MS = 10_000;
-const KEY = { account: 'sj.account', tickets: 'sj.tickets', queue: 'sj.queue', enabled: 'sj.online', crown: 'sj.crown', skins: 'sj.skins', room: 'sj.room' };
+const KEY = { account: 'sj.account', tickets: 'sj.tickets', queue: 'sj.queue', enabled: 'sj.online', crown: 'sj.crown', skins: 'sj.skins', room: 'sj.room', daily: 'sj.daily' };
 /** Paczka własnej postaci: najwyżej tyle bajtów (jak MAX_SKIN_BYTES na serwerze). */
 export const MAX_SKIN_BYTES = 1_500_000;
 const HASH_RE = /^[0-9a-f]{64}$/;
@@ -49,8 +51,8 @@ export class LocalStore implements Store {
 export interface Ticket { runId: string; seed: number; simVersion: number; chunkTicks: number; issuedAt: number }
 
 export type PeriodKind = 'all' | 'week' | 'day';
-/** Rankingi do obejrzenia: okresy wyników i zamknięty poprzedni tydzień. */
-export type BoardKind = PeriodKind | 'lastweek';
+/** Rankingi do obejrzenia: okresy wyników, zamknięty poprzedni tydzień i wieża dnia (dzisiejsza, wczorajsza). */
+export type BoardKind = PeriodKind | 'lastweek' | 'tower' | 'lasttower';
 export interface Entry {
   rank: number; nick: string | null; tag: string; score: number; floor: number; combo: number; char: string; country: string | null; me?: boolean;
   replay?: string;   // identyfikator powtórki (tylko najlepsza trójka)
@@ -64,12 +66,14 @@ export type SubmitResult =
     status: 'verified'; score: number; floor: number; combo: number; ticks: number; improved: Record<PeriodKind, boolean>; ranks: Record<PeriodKind, number>; needSkin?: boolean;
     /** Bieg z wyścigu: mój wynik w tabeli wyścigu (wg jego punktacji), liczba biegów i miejsce – wtedy bez improved/ranks. */
     match?: { id: string; score: number; runs: number; place: number | null };
+    /** Bieg z wieży dnia: moje miejsce i najlepszy wynik na niej; above – wynik tuż nade mną. Też bez improved/ranks. */
+    daily?: { day: string; improved: boolean; rank: number; total: number; best: number; above: number | null };
   }
   | { status: 'queued' }                       // brak sieci – wyślę później
   | { status: 'rejected'; reason: string };    // serwer nie przyjął biegu (albo bieg przepadł razem z kontem)
 
 export interface FinishedRun {
-  ticket: Ticket | MatchTicket; ticks: Uint8Array; score: number; char: string; style: string; control: string; skin?: string;
+  ticket: Ticket | MatchTicket | DailyTicket; ticks: Uint8Array; score: number; char: string; style: string; control: string; skin?: string;
   /** Bieg z wyścigu ucięty zegarem (timeUp) – ostatnia porcja idzie z ?end=time. */
   cut?: boolean;
 }
@@ -81,6 +85,8 @@ export interface MatchInfo {
 }
 /** Bilet na bieg w wyścigu: wieża wyścigu i najwięcej kroków (do końca wyścigu). */
 export interface MatchTicket extends Ticket { match: string; maxTicks: number; startsAt: number; endsAt: number }
+/** Bilet na wieżę dnia: day – 'RRRR-MM-DD' (UTC), endsAt – północ, po której przychodzi następna (zegar serwera). */
+export interface DailyTicket extends Ticket { day: string; endsAt: number }
 export interface MatchEntry { place: number; nick: string | null; tag: string; score: number; runs: number; floor: number; combo: number; me?: boolean }
 /** Tabela wyścigu; final – po czasie na wysłanie ostatnich biegów (już się nie zmieni). */
 export interface MatchTable { match: MatchInfo; final: boolean; entries: MatchEntry[] }
@@ -108,8 +114,9 @@ interface Account { playerId: string; token: string; nick: string | null }
 interface QueuedRun {
   runId: string; chunks: string[]; nextSeq: number; score: number; char: string; style: string; control: string; appVersion: string; skin?: string;
   cut?: boolean;
-  /** Bieg z wyścigu: po tej chwili (zegar urządzenia) serwer go już nie przyjmie – przepada z kolejki. */
+  /** Bieg z wyścigu albo wieży dnia: po tej chwili (zegar urządzenia) serwer go już nie przyjmie – przepada z kolejki. */
   deadline?: number;
+  daily?: boolean;
 }
 
 export interface OnlineOptions {
@@ -151,6 +158,9 @@ export class Online {
   private loaded = false;               // dopóki init() nie wczyta pamięci, klient nic nie wysyła
   private account: Account | null = null;
   private list: Ticket[] = [];
+  private dailyList: DailyTicket[] = [];
+  private dailyRefilling: Promise<void> | null = null;
+  private creating: Promise<boolean> | null = null;
   private queue: QueuedRun[] = [];
   private results = new Map<string, SubmitResult>();
   private crownSaved: Crown | null = null;
@@ -174,6 +184,7 @@ export class Online {
     this.account = parse<Account | null>(await s.get(KEY.account), null);
     this.list = parse<Ticket[]>(await s.get(KEY.tickets), []);
     this.queue = parse<QueuedRun[]>(await s.get(KEY.queue), []);
+    this.dailyList = parse<DailyTicket[]>(await s.get(KEY.daily), []);
     this.crownSaved = parse<Crown | null>(await s.get(KEY.crown), null);
     this.roomSaved = parse<Room | null>(await s.get(KEY.room), null);
     this.skinsWaiting = parse<string[]>(await s.get(KEY.skins), []).filter((h) => HASH_RE.test(h));
@@ -219,11 +230,12 @@ export class Online {
     const chunks: string[] = [];
     for (let i = 0; i < run.ticks.length; i += ticket.chunkTicks) chunks.push(toB64(encodeInputs(run.ticks.subarray(i, i + ticket.chunkTicks))));
     if (!chunks.length) return { status: 'rejected', reason: 'empty' };
-    const m = 'match' in ticket ? ticket : null;
+    const m = 'match' in ticket ? ticket : null, d = 'day' in ticket ? ticket : null;
     this.queue.push({
       runId: ticket.runId, chunks, nextSeq: 0, score: run.score, char: run.char, style: run.style, control: run.control, appVersion: this.o.appVersion,
       ...(run.skin && HASH_RE.test(run.skin) ? { skin: run.skin } : {}),
       ...(m ? { deadline: m.endsAt + MATCH_GRACE_MS - this.offset, ...(run.cut ? { cut: true } : {}) } : {}),
+      ...(d ? { deadline: d.endsAt + DAILY_GRACE_MS - this.offset, daily: true } : {}),
     });
     while (this.queue.length > MAX_QUEUE) this.queue.shift();
     await this.saveQueue();
@@ -389,6 +401,56 @@ export class Online {
     if (room) await this.o.store.set(KEY.room, JSON.stringify(room)); else await this.o.store.remove(KEY.room);
   }
 
+  // ───────────────────────── wieża dnia ─────────────────────────
+
+  /** Ile biletów na dzisiejszą wieżę czeka w zapasie. */
+  get dailyTickets(): number { return this.dailyList.filter((t) => this.dailyValid(t)).length; }
+
+  /** Bilet na dzisiejszą wieżę: z zapasu od razu, a przy pustym zapasie po zapytaniu serwera. Null – nie da się. */
+  async dailyTicket(): Promise<DailyTicket | null> {
+    if (!this.loaded || !this.enabled || this.outdated) return null;
+    this.dropStaleDaily();
+    if (!this.dailyList.length) await this.refillDaily();
+    const t = this.dailyList.shift() ?? null;
+    if (t) { await this.saveDaily(); void this.refillDaily(); }
+    return t;
+  }
+
+  /** Uzupełnia zapas biletów na dzisiejszą wieżę. Nie rzuca wyjątków. */
+  refillDaily(): Promise<void> {
+    this.dailyRefilling ??= this.doRefillDaily().finally(() => { this.dailyRefilling = null; });
+    return this.dailyRefilling;
+  }
+
+  private dailyValid(t: DailyTicket): boolean { return t.simVersion === this.simVersion && this.serverNow() < t.endsAt; }
+
+  private dropStaleDaily(): void { this.dailyList = this.dailyList.filter((t) => this.dailyValid(t)); }
+
+  private async doRefillDaily(): Promise<void> {
+    if (!this.loaded || !this.enabled || this.outdated) return;
+    this.dropStaleDaily();
+    try {
+      for (let guard = 0; this.dailyList.length < DAILY_RESERVE && guard < DAILY_RESERVE + 2; guard++) {
+        if (!(await this.ensureAccount())) return;
+        const at = this.now();
+        const r = await this.req('POST', '/v1/runs', { auth: true, json: { simVersion: this.simVersion, mode: 'daily' } });
+        if (r.status === 201) {
+          const d = r.data;
+          this.sync(d.now, at);
+          this.dropStaleDaily();             // zegar serwera mógł właśnie pokazać, że zapas jest wczorajszy
+          this.dailyList.push({ runId: d.runId, seed: d.seed, simVersion: d.simVersion, chunkTicks: d.chunkTicks, issuedAt: this.now(), day: d.day, endsAt: d.endsAt });
+          await this.saveDaily();
+        } else if (r.status === 401) await this.forgetAccount();
+        else {
+          if (r.status === 409 && r.data?.error === 'update_required' && Number(r.data.simVersion) > this.simVersion) this.outdated = true;
+          return;
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof Offline)) throw e;
+    }
+  }
+
   // ───────────────────────── wyścigi w pokoju ─────────────────────────
 
   /** Czas serwera (ms) według zegara urządzenia i ostatniej odpowiedzi serwera – zegar wyścigu. */
@@ -455,16 +517,16 @@ export class Online {
   /** Usuwa konto i wyniki z serwera oraz wszystkie dane rankingu z urządzenia. False = brak sieci, nic nie zmieniono. */
   async deleteData(): Promise<boolean> {
     if (!this.loaded) return false;
-    await this.refilling; await this.flushing;
+    await this.refilling; await this.dailyRefilling; await this.flushing;
     if (this.account) {
       try {
         const r = await this.req('DELETE', '/v1/me', { auth: true });
         if (r.status !== 204 && r.status !== 401) return false;
       } catch { return false; }
     }
-    this.account = null; this.list = []; this.queue = []; this.results.clear(); this.crownSaved = null; this.skinsWaiting = []; this.roomSaved = null;
+    this.account = null; this.list = []; this.queue = []; this.results.clear(); this.crownSaved = null; this.skinsWaiting = []; this.roomSaved = null; this.dailyList = [];
     const s = this.o.store;
-    await Promise.all([s.remove(KEY.account), s.remove(KEY.tickets), s.remove(KEY.queue), s.remove(KEY.crown), s.remove(KEY.skins), s.remove(KEY.room)]);
+    await Promise.all([s.remove(KEY.account), s.remove(KEY.tickets), s.remove(KEY.queue), s.remove(KEY.crown), s.remove(KEY.skins), s.remove(KEY.room), s.remove(KEY.daily)]);
     return true;
   }
 
@@ -506,7 +568,7 @@ export class Online {
     while (this.queue.length) {
       const e = this.queue[0];
       let result: SubmitResult | 'retry';
-      if (e.deadline !== undefined && this.now() > e.deadline) result = { status: 'rejected', reason: 'match_closed' };   // wyścig już rozliczony
+      if (e.deadline !== undefined && this.now() > e.deadline) result = { status: 'rejected', reason: e.daily ? 'day_closed' : 'match_closed' };   // już rozliczone
       else try { result = await this.sendOne(e); } catch (err) { if (err instanceof Offline) return; throw err; }
       if (result === 'retry') { await this.saveQueue(); return; }
       this.queue.shift();
@@ -564,8 +626,14 @@ export class Online {
   }
 
   /** Zwraca konto, zakładając je w razie potrzeby; false, gdy serwer odmówił (limit). Brak sieci → Offline. */
-  private async ensureAccount(): Promise<boolean> {
-    if (this.account) return true;
+  private ensureAccount(): Promise<boolean> {
+    if (this.account) return Promise.resolve(true);
+    // oba zapasy biletów mogą ruszyć naraz – konto zakłada się tylko raz
+    this.creating ??= this.createAccount().finally(() => { this.creating = null; });
+    return this.creating;
+  }
+
+  private async createAccount(): Promise<boolean> {
     const r = await this.req('POST', '/v1/players', { json: { platform: this.o.platform } });
     if (r.status !== 201) return false;
     this.account = { playerId: r.data.playerId, token: r.data.token, nick: null };
@@ -574,8 +642,8 @@ export class Online {
   }
 
   private async forgetAccount(): Promise<void> {
-    this.account = null; this.list = [];
-    await Promise.all([this.o.store.remove(KEY.account), this.saveTickets(), this.saveRoom(null)]);
+    this.account = null; this.list = []; this.dailyList = [];
+    await Promise.all([this.o.store.remove(KEY.account), this.saveTickets(), this.saveDaily(), this.saveRoom(null)]);
   }
 
   private async req(method: string, path: string, o: { auth?: boolean; json?: unknown; body?: Uint8Array; type?: string } = {}): Promise<{ status: number; data: any }> {
@@ -600,6 +668,7 @@ export class Online {
   }
 
   private saveAccount() { return this.o.store.set(KEY.account, JSON.stringify(this.account)); }
+  private saveDaily() { return this.o.store.set(KEY.daily, JSON.stringify(this.dailyList)); }
   private saveTickets() { return this.o.store.set(KEY.tickets, JSON.stringify(this.list)); }
   private saveQueue() { return this.o.store.set(KEY.queue, JSON.stringify(this.queue)); }
 }

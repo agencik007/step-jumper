@@ -1,6 +1,6 @@
 // Sprzątanie bazy, uruchamiane raz na dobę przez cron (wrangler.jsonc → triggers).
 import { MATCH_TTL } from './match';
-import { dayKey, weekKey } from './periods';
+import { dayKey, towerDay, towerKey, weekKey } from './periods';
 
 const DAY = 86_400_000;
 
@@ -17,6 +17,9 @@ export async function cleanup(db: D1Database, now: number): Promise<void> {
     // zostają bieżący i poprzedni tydzień oraz dzisiejszy i wczorajszy dzień
     db.prepare("DELETE FROM bests WHERE period LIKE 'W:%' AND period < ?").bind(weekKey(now - 7 * DAY)),
     db.prepare("DELETE FROM bests WHERE period LIKE 'D:%' AND period < ?").bind(dayKey(now - DAY)),
+    // wieża dnia: zostaje dzisiejsza i wczorajsza (starsze bilety i tak są po terminie)
+    db.prepare("DELETE FROM bests WHERE period LIKE 'T:%' AND period < ?").bind(towerKey(now - DAY)),
+    db.prepare('DELETE FROM daily_towers WHERE day < ?').bind(towerDay(now - DAY)),
     // powtórki biegów, które nie są już niczyim najlepszym wynikiem
     db.prepare('DELETE FROM run_chunks WHERE run_id NOT IN (SELECT run_id FROM bests)'),
     // paczki własnych postaci, których nie używa już żaden wynik w rankingu
