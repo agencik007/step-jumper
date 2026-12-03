@@ -1,7 +1,8 @@
 // Wymiary obrazka z nagłówka (PNG, WebP) i odrzucanie zbyt dużych obrazów, zanim przeglądarka zacznie je dekodować.
 import { describe, expect, test } from 'vitest';
-import { imageSize } from '../src/game/skinpack.js';
-import { REMOTE_IMG, prepareImage, readPack } from '../src/game/skins.js';
+import { MAX_FILE, imageSize } from '../src/game/skinpack.js';
+import { zipFiles } from '../src/game/zip.js';
+import { REMOTE_IMG, prepareImage, readPack, unpackZip } from '../src/game/skins.js';
 
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 const be32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -42,6 +43,11 @@ describe('limity przed dekodowaniem', () => {
   test('paczka z rankingu: tylko PNG do 1024 px', async () => {
     await expect(prepareImage(blob(png(1025, 10)), REMOTE_IMG)).rejects.toThrow('big');
     await expect(prepareImage(blob(vp8x(10, 10)), REMOTE_IMG)).rejects.toThrow('decode');
+  });
+
+  test('ZIP gracza z dużym dodatkowym plikiem się rozpakowuje – limit jednego obrazka dotyczy tylko klatek', async () => {
+    const z = zipFiles([{ name: 'head.png', data: png(10, 10) }, { name: 'arkusz.png', data: new Uint8Array(MAX_FILE + 1) }]);
+    expect((await unpackZip(z)).map((e) => e.name)).toEqual(['head.png', 'arkusz.png']);
   });
 
   test('readPack zgłasza za duży obraz komunikatem o rozmiarze', async () => {

@@ -137,3 +137,25 @@ test('przykładowa postać z kreatora i zgoda na udostępnienie: bez zgody posta
   await page.click('#crSave');
   await expect.poll(hash, { timeout: 5000 }).toBeNull();
 });
+
+test('zbyt duży obrazek wybrany do jednej klatki: komunikat o rozmiarze', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('stepjumper.prefs.v1', JSON.stringify({ lang: 'pl' })));
+  await page.reload();
+  await page.waitForFunction(() => !!(window as unknown as { __game?: G }).__game);
+  await page.evaluate(() => (window as unknown as { __game: G }).__game.openCreator());
+  await page.click('#crNew');
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#crFrames .cr-cell').first().click();
+  // sam nagłówek PNG 5000 × 5000 – gra odrzuca go przed dekodowaniem
+  await chooser;
+  await page.evaluate(() => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0x13, 0x88, 0, 0, 0x13, 0x88, 8, 6, 0, 0, 0]);
+    const dt = new DataTransfer();
+    dt.items.add(new File([png], 'wielki.png', { type: 'image/png' }));
+    const inp = document.getElementById('crFrameFile') as HTMLInputElement;
+    inp.files = dt.files;
+    inp.dispatchEvent(new Event('change'));
+  });
+  await expect(page.locator('#crEditMsg')).toHaveText('Plik jest za duży.');
+});

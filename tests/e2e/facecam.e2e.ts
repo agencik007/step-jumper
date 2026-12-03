@@ -69,6 +69,19 @@ test.describe('anulowanie w trakcie czekania na aparat', () => {
     expect(errors).toEqual([]);
   });
 
+  test('dwa szybkie dotknięcia: żaden aparat nie zostaje włączony po Anuluj', async ({ page }) => {
+    await openCam(page);
+    await pending(page, 1);                              // moduł aparatu już wczytany – drugie otwarcie idzie bez przerw
+    await page.click('#camCancel');
+    await release(page, 0);
+    await page.evaluate(() => { const b = document.getElementById('crCam')!; b.click(); b.click(); });
+    await pending(page, 3);
+    await release(page, 1);
+    await release(page, 2);
+    await page.click('#camCancel');
+    expect((await cameras(page)).map((c) => c.live)).toEqual([false, false, false]);
+  });
+
   test('stary strumień nie zastępuje aparatu otwartego ponownie', async ({ page }) => {
     await openCam(page);
     await pending(page, 1);

@@ -175,7 +175,7 @@ export const failure = (key, vars) => Object.assign(new Error(key), { key, vars 
 const baseName = (n) => String(n).split(/[\\/]/).pop();
 
 /** Limity rozpakowania: plik gracza z kreatora i paczka z rankingu (gra pakuje bez kompresji, serwer bierze do 1,5 MB). */
-const LOCAL_ZIP = { maxTotal: 96 * 1024 * 1024, maxFile: MAX_FILE };
+const LOCAL_ZIP = { maxTotal: 96 * 1024 * 1024 };         // limit jednego obrazka (MAX_FILE) – w readPack, tylko dla klatek
 const REMOTE_ZIP = { maxTotal: 1_500_000, maxFile: 1_500_000, storeOnly: true };
 
 /** ZIP → pliki paczki (obrazki i character.json) jako { name, blob }. */

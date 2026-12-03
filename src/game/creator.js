@@ -205,7 +205,9 @@ async function setFrame(role, file) {
   const msgEl = $('crEditMsg');
   try {
     if (file.size > MAX_FILE) throw failure('cr.err.big');
-    try { draft.files[role] = await prepareImage(file); } catch { throw failure('cr.err.image', { file: baseName(file.name) }); }
+    try { draft.files[role] = await prepareImage(file); } catch (e) {
+      throw e.message === 'big' ? failure('cr.err.big') : failure('cr.err.image', { file: baseName(file.name) });
+    }
     delete draft.adjust[role];
     if (role === HEAD) { draft.photo = false; renderShare(); }
     setMsg(msgEl, '');
@@ -371,6 +373,7 @@ async function openCam(into = false, from = view) {
   show('cam');
   camStage('live');
   camHint(t('cr.cam.starting'));
+  stopCam();                                           // drugie otwarcie (szybkie dwa dotknięcia) gasi poprzedni aparat
   const n = ++camN;
   try {
     camMod ??= await import('./facecam.js');
