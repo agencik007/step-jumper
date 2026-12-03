@@ -46,10 +46,10 @@ Uwierzytelnianie: `Authorization: Bearer <playerId>.<sekret>` (token z `POST /v1
 | `GET /v1/leaderboards/:okres?limit=50` | `all` / `week` / `day` / `lastweek` (zamknięty poprzedni tydzień), cache 30 s | `{period, entries: [{rank, nick, tag, score, floor, combo, char, country, replay?, skin?}]}` (bez nicku gra pokazuje „Gracz {tag}”; `replay` – identyfikator powtórki, `skin` – skrót paczki własnej postaci, oba tylko miejsca 1–3) |
 | `GET /v1/leaderboards/:okres/me` | moje miejsce ± 5 sąsiadów | `{period, rank, entries: [... , me]}` |
 | `GET /v1/replays/:id` | powtórka biegu z rankingu, cache 1 dzień | `{runId, seed, simVersion, ticks, score, floor, combo, char, style, nick, tag, finishedAt, skin?, chunks: [base64 encodeInputs]}` · `404` |
-| `PUT /v1/skins/:hash` (binarnie, ZIP do 1,5 MB) | paczka własnej postaci; tylko gdy skrót SHA-256 zgadza się z zawartością, a wynik gracza w rankingu jest rozegrany tą postacią | `201 {hash}` · `400 bad_skin/hash_mismatch` · `403 not_needed` · `413` |
+| `PUT /v1/skins/:hash` (binarnie, ZIP do 1,5 MB) | paczka własnej postaci; tylko gdy skrót SHA-256 zgadza się z zawartością, a wynik gracza rozegrany tą postacią wszedł do najlepszej trójki (zapisane w `bests.skin_ok` – można wysłać także później) | `201 {hash}` · `400 bad_skin/hash_mismatch` · `403 not_needed` · `413` |
 | `GET /v1/skins/:hash` | pobranie paczki postaci (ZIP), cache na zawsze (zawartość pod skrótem się nie zmienia) | `200 application/zip` · `404` |
 | `POST /v1/rooms` `{name, password}` | nowy pokój znajomych (gracz musi mieć nick – inaczej `400 nick_required`); nazwa 3–20 znaków (zasady jak nick), unikalna bez względu na wielkość liter, hasło 4–32 znaki; twórca od razu w środku (i poza poprzednim pokojem) | `201 {room: {name, members}}` · `400 room_length/room_chars/room_blocked/room_pass` · `409 room_taken` · `403 banned` |
-| `POST /v1/rooms/join` `{name, password}` | dołączenie (też tylko z nickiem: `400 nick_required`); gracz jest najwyżej w jednym pokoju, więc wychodzi z poprzedniego | `{room: {name, members}}` · `404 room_not_found` · `403 room_password` · `409 room_full` (50 graczy) · `429 room_locked` |
+| `POST /v1/rooms/join` `{name, password}` | dołączenie (też tylko z nickiem: `400 nick_required`); gracz jest najwyżej w jednym pokoju, więc wychodzi z poprzedniego | `{room: {name, members}}` · `404 room_not_found` · `403 room_password` · `409 room_full` (50 graczy) · `429 room_locked` (złe hasła) / `room_busy` (za dużo prób z sieci) |
 | `DELETE /v1/rooms/me` | wyjście z pokoju; pusty pokój znika i zwalnia nazwę | `204` |
 | `GET /v1/rooms/me` | mój pokój i jego gracze | `{room: null}` · `{room: {name, members: [{nick, tag, me?}]}}` |
 | `GET /v1/live` (WebSocket, token w podprotokole) | pokój na żywo: lista obecnych i ich stan – opis niżej | `101` |
@@ -59,9 +59,10 @@ Uwierzytelnianie: `Authorization: Bearer <playerId>.<sekret>` (token z `POST /v1
 | `GET /v1/rooms/me/matches/:id` | tabela wyścigu; `final` po 20 s od końca (czas na ostatnie biegi) – wtedy zapisana w `match_results` i już się nie zmienia | `{match: M, final, now, entries: [{place, nick, tag, score, runs, floor, combo, me?}]}` · `404 match_not_found` |
 
 Powody odrzucenia biegu (`reason`): `corrupt`, `empty_chunk`, `chunk_too_long`, `short_chunk`, `inputs_after_end`,
-`not_over`, `score_mismatch`, `too_fast` (bieg krótszy w czasie rzeczywistym niż liczba kroków / 120), `sim_version`, `too_long`
+`not_over`, `score_mismatch`, `too_fast` (bieg krótszy w czasie rzeczywistym niż liczba kroków / 120; w wyścigu czas liczy się
+najwcześniej od 3 s przed startem), `sim_version`, `too_long`
 (także bieg z wyścigu dłuższy niż `maxTicks`), `cut_early` (ucięcie zegarem przed końcem wyścigu), `match_closed` (bieg z wyścigu
-zatwierdzany po czasie na wysyłkę).
+zatwierdzany po czasie na wysyłkę albo przez gracza, który nie jest już w pokoju wyścigu).
 
 `M = {id, scoring, minutes, startsAt, endsAt, by: {nick, tag}}` – czasy w ms od epoki, w zegarze serwera (`now` w odpowiedzi
 pozwala grze ustawić swój zegar wyścigu).
@@ -88,8 +89,9 @@ Paczki trzyma tabela `skins`; sprzątanie usuwa te, których nie używa już ża
 
 Pokoje znajomych: tabela `rooms`, a członkostwo to kolumna `players.room_id` (jeden pokój naraz). Ranking pokoju nie ma
 własnych wyników – to zapytanie o `bests` ograniczone do graczy pokoju, więc weryfikacja biegów i powtórki działają bez zmian.
-Hasło: PBKDF2-SHA256 z solą (`auth.ts`). Przed zgadywaniem chroni limit: po 20 błędnych hasłach pokój nie przyjmuje
-nikogo do końca 10-minutowego okna (`fail_window`, `fail_count`).
+Hasło: PBKDF2-SHA256 z solą (`auth.ts`). Przed zgadywaniem chronią trzy limity: 10 błędnych haseł
+z jednego konta w 10-minutowym oknie (`players.join_fail_*`), 200 na cały pokój (`rooms.fail_*`) – wysoko, żeby jedna
+osoba nie blokowała innym – i 10 prób na minutę z jednego adresu IP na pokój (`RL_ROOM_JOIN`, `429 room_busy`; dwa pierwsze – `429 room_locked`).
 
 ### Pokój na żywo (lista obecnych)
 
@@ -109,7 +111,8 @@ w biegu oraz zdarzenia `floor` / `combo` podaje gra i serwer ich nie sprawdza �
 biegów. Zdarzenie `score` wysyła sam serwer po zatwierdzeniu biegu (`POST /v1/runs/:id/finish` → `HUB_EVENT`), gdy to najlepszy
 wynik gracza dziś: `best` – rekord życiowy, `roomBest` – lepszy od najlepszych wyników wszystkich w pokoju, `over` – klucze
 graczy pokoju wyprzedzonych w rankingu tygodnia. Zdarzenia gracza nie trafiają do jego własnych urządzeń. Gniazdo bez
-wiadomości przez 75 s jest zamykane (kod 4000). Wyjście z pokoju, przejście do innego i usunięcie konta zamykają połączenia
+wiadomości przez 75 s jest zamykane (kod 4000). Jedno konto ma najwyżej 3 gniazda – kolejne zastępuje najdawniej słyszane
+(kod 4002 – gra wraca dopiero po minucie); pokój mieści 100 gniazd (`429`). Wyjście z pokoju, przejście do innego i usunięcie konta zamykają połączenia
 gracza (kod 4001 – gra nie łączy się wtedy ponownie). Gra łączy się tylko z kartą na wierzchu.
 
 Koszty (plan Workers Free, stan na 2026 – sprawdź aktualny cennik): każda wiadomość od gry to 1/20 zapytania Durable Object

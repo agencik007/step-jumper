@@ -1,6 +1,6 @@
 // Pokoje znajomych: zakładanie, dołączanie nazwą i hasłem, limit błędnych haseł, ranking pokoju, sprzątanie.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { ROOM_FAIL_MAX, ROOM_FAIL_WINDOW, ROOM_MAX_MEMBERS } from '../../server/src/app';
+import { ROOM_FAIL_MAX, ROOM_FAIL_PER_PLAYER, ROOM_FAIL_WINDOW, ROOM_MAX_MEMBERS } from '../../server/src/app';
 import { cleanup } from '../../server/src/cleanup';
 import { liveKey } from '../../server/src/live';
 import { periodKeys } from '../../server/src/periods';
@@ -98,14 +98,66 @@ describe('dołączanie', () => {
     expect((await srv.call('GET', '/v1/rooms/me', { token: b })).data).toEqual({ room: null });
   });
 
-  test('limit błędnych haseł blokuje pokój do końca okna – także dla dobrego hasła', async () => {
-    const a = await player('Ala'), b = await player('Bartek');
+  /** Ustawia zegar na początek okna limitu błędnych haseł. */
+  const windowStart = () => { srv.clock.now = Math.ceil(srv.clock.now / ROOM_FAIL_WINDOW) * ROOM_FAIL_WINDOW; };
+
+  test('limit błędnych haseł dotyczy konta: zgadujący czeka, znajomy z dobrym hasłem wchodzi', async () => {
+    const a = await player('Ala'), b = await player('Bartek'), c = await player('Celina');
     await create(a, 'Ekipa');
-    srv.clock.now = Math.ceil(srv.clock.now / ROOM_FAIL_WINDOW) * ROOM_FAIL_WINDOW;   // początek okna
-    for (let i = 0; i < ROOM_FAIL_MAX; i++) expect((await join(b, 'Ekipa', `zle${i}xx`)).status).toBe(403);
+    windowStart();
+    for (let i = 0; i < ROOM_FAIL_PER_PLAYER; i++) expect((await join(b, 'Ekipa', `zle${i}xx`)).status).toBe(403);
     expect((await join(b, 'Ekipa')).data).toEqual({ error: 'room_locked' });
+    expect((await join(c, 'Ekipa')).status).toBe(200);
     srv.clock.now += ROOM_FAIL_WINDOW;
     expect((await join(b, 'Ekipa')).status).toBe(200);
+  });
+
+  test('zgadywanie z wielu kont kończy wysoki limit całego pokoju', async () => {
+    const a = await player('Ala'), b = await player('Bartek'), c = await player('Celina');
+    await create(a, 'Ekipa');
+    windowStart();
+    // większość limitu „zużyły już inne konta” – zakładanie 20 kont i 200 prób przez API trwałoby za długo
+    await srv.db.prepare('UPDATE rooms SET fail_window = ?, fail_count = ?').bind(srv.clock.now / ROOM_FAIL_WINDOW, ROOM_FAIL_MAX - 1).run();
+    expect((await join(b, 'Ekipa', 'zle-haslo')).status).toBe(403);
+    expect((await join(c, 'Ekipa')).data).toEqual({ error: 'room_locked' });
+    expect((await rows("SELECT join_fail_count AS n FROM players WHERE nick = 'Celina'"))[0].n).toBe(0);
+    srv.clock.now += ROOM_FAIL_WINDOW;
+    expect((await join(c, 'Ekipa')).status).toBe(200);
+    expect(ROOM_FAIL_MAX).toBeGreaterThanOrEqual(20 * ROOM_FAIL_PER_PLAYER);
+  });
+
+  test('równoległe próby nie przekraczają limitu', async () => {
+    const a = await player('Ala'), b = await player('Bartek');
+    await create(a, 'Ekipa');
+    windowStart();
+    const all = await Promise.all(Array.from({ length: 30 }, (_, i) => join(b, 'Ekipa', `zle${i}xx`)));
+    expect(all.filter((r) => r.status === 403)).toHaveLength(ROOM_FAIL_PER_PLAYER);
+    expect(all.filter((r) => r.status === 429)).toHaveLength(30 - ROOM_FAIL_PER_PLAYER);
+  });
+
+  test('udane dołączenie nie zużywa limitu', async () => {
+    const a = await player('Ala'), b = await player('Bartek');
+    await create(a, 'Ekipa');
+    windowStart();
+    for (let i = 0; i <= ROOM_FAIL_PER_PLAYER; i++) {
+      expect((await join(b, 'Ekipa')).status).toBe(200);
+      await srv.call('DELETE', '/v1/rooms/me', { token: b });
+    }
+    expect((await rows('SELECT fail_count AS n FROM rooms'))[0].n).toBe(0);
+  });
+
+  test('limit na adres IP i pokój (Cloudflare); adres nie trafia do bazy', async () => {
+    const a = await player('Ala'), b = await player('Bartek');
+    await create(a, 'Ekipa');
+    const [{ id }] = await rows('SELECT id FROM rooms');
+    const keys: string[] = [], real = srv.env.RL_ROOM_JOIN;
+    srv.env.RL_ROOM_JOIN = { limit: async ({ key }) => { keys.push(key); return { success: false }; } };
+    try {
+      const r = await srv.call('POST', '/v1/rooms/join', { token: b, json: { name: 'Ekipa', password: 'tajne123' }, headers: { 'cf-connecting-ip': '203.0.113.7' } });
+      expect(r.status).toBe(429);
+      expect(r.data).toEqual({ error: 'room_busy' });   // inny komunikat – ten gracz nie musiał pomylić hasła
+      expect(keys).toEqual([`203.0.113.7:${id}`]);
+    } finally { srv.env.RL_ROOM_JOIN = real; }
   });
 
   test('pełny pokój nie przyjmuje nowych graczy', async () => {

@@ -436,6 +436,7 @@ describe('własne postacie (paczki z najlepszej trójki)', () => {
     expect(fin.data.ranks.week).toBe(4);
     expect(fin.data.needSkin).toBeUndefined();
     expect((await rows('SELECT skin FROM bests WHERE player_id = ?', token.split('.')[0]))[0].skin).toBe(p.hash);
+    expect((await put(token, p.hash, p.data)).data).toEqual({ error: 'not_needed' });   // spoza trójki paczki nie przyjmujemy
 
     const t2 = await srv.newPlayer();
     const r2 = await ticketAndPlay(t2, 9);
@@ -444,6 +445,31 @@ describe('własne postacie (paczki z najlepszej trójki)', () => {
     const fox = await srv.call('POST', `/v1/runs/${r2.runId}/finish`, { token: t2, json: { score: r2.run.score, char: 'fox', skin: p.hash } });
     expect(fox.data.needSkin).toBeUndefined();          // skrót liczy się tylko z postacią „custom”
     expect((await rows('SELECT skin FROM runs WHERE id = ?', r2.runId))[0].skin).toBeNull();
+  });
+
+  test('uprawnienie do wysłania paczki zostaje, gdy ranking się zmieni, ale nie przechodzi na inną paczkę', async () => {
+    const token = await srv.newPlayer(), id = token.split('.')[0];
+    const p = await pack(), q = await pack(2);
+    const first = await ticketAndPlay(token);
+    expect((await srv.submit(token, first.runId, first.run, { skin: p.hash })).data.needSkin).toBe(true);
+    // trzech graczy z wynikami nie do pobicia spycha gracza z trójki, zanim wysłał paczkę
+    for (let i = 1; i <= 3; i++) {
+      const other = (await srv.newPlayer()).split('.')[0];
+      for (const period of ['all', 'W:2026-47', 'D:2026-11-18']) {
+        await srv.db.prepare('INSERT INTO bests (period, player_id, score, floor, combo, char_id, run_id, achieved_at) VALUES (?, ?, ?, 0, 0, ?, ?, ?)')
+          .bind(period, other, 1_000_000 * i, 'fox', `r${i}`, START).run();
+      }
+    }
+    /** Kolejny własny rekord (już poza trójką) rozegrany podaną paczką. */
+    const record = async (skin: string) => {
+      await srv.db.prepare('UPDATE bests SET score = -1 WHERE player_id = ?').bind(id).run();
+      const next = await ticketAndPlay(token, 2);
+      expect((await srv.submit(token, next.runId, next.run, { skin })).data.ranks.week).toBe(4);
+    };
+    await record(p.hash);
+    expect((await put(token, p.hash, p.data)).status).toBe(201);
+    await record(q.hash);
+    expect((await put(token, q.hash, q.data)).data).toEqual({ error: 'not_needed' });
   });
 
   test('za duża paczka, sprzątanie nieużywanych paczek i usunięcie konta', async () => {

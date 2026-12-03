@@ -41,6 +41,8 @@ export const PING_MS = 30_000;
 export const STATUS_MIN_MS = 1_000;
 /** Najwyżej tyle gniazd w pokoju (50 graczy, część na dwóch urządzeniach). */
 export const MAX_SOCKETS = 100;
+/** Najwyżej tyle gniazd jednego gracza (urządzenia i karty) – jedno konto nie zajmie miejsc innym. */
+export const MAX_PLAYER_SOCKETS = 3;
 const MAX_MSG = 512;
 const MAX_FLOOR = 1_000_000, MAX_SCORE = 1_000_000_000;
 
@@ -56,6 +58,20 @@ export class Hub {
 
   /** Czy pokój przyjmie jeszcze jedno gniazdo. */
   get hasRoom(): boolean { return this.live().length < MAX_SOCKETS; }
+
+  /**
+   * Przed przyjęciem gniazda gracza pid: ponad limit konta zamyka jego najdawniej słyszane (kod 4002) – nie odrzuca
+   * nowego, bo po zerwanej sieci martwe gniazdo blokowałoby powrót. Zwraca, czy w pokoju jest miejsce.
+   */
+  admit(pid: string): boolean {
+    this.sweep();
+    const mine = this.live().filter((ws) => att(ws)!.pid === pid).sort((a, b) => att(a)!.seen - att(b)!.seen);
+    for (const ws of mine.slice(0, Math.max(0, mine.length - MAX_PLAYER_SOCKETS + 1))) {
+      this.close(ws);
+      try { ws.close(4002, 'replaced'); } catch { /* już zamknięte */ }
+    }
+    return this.hasRoom;
+  }
 
   /** Nowe gniazdo gracza (już przyjęte przez acceptWebSocket): lista dla niego, nowina dla reszty. */
   join(ws: HubSocket, who: { pid: string; k: string; nick: string | null; tag: string }): void {

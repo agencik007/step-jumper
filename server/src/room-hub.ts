@@ -22,7 +22,7 @@ export class RoomHub extends DurableObject<Env> {
     // /connect: Worker sprawdził już token i członkostwo; dane gracza przychodzą w nagłówku
     const who = JSON.parse(req.headers.get('x-player') ?? 'null');
     if (!who) return new Response(null, { status: 400 });
-    if (!this.hub.hasRoom) return new Response(null, { status: 429 });
+    if (!this.hub.admit(who.pid)) return new Response(null, { status: 429 });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     this.hub.join(server, who);

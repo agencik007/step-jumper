@@ -25,9 +25,12 @@ export const PING_MS = 30_000;          // jak PING_MS w hub.ts
 const STATUS_GAP_MS = 1_100;           // trochę więcej niż STATUS_MIN_MS w hub.ts
 const EVENT_GAP_MS = 1_100;            // jak wyżej – EVENT_MIN_MS
 const MAX_EVENTS = 3;                  // zdarzeń czekających na wysłanie (starsze przepadają)
-const RETRY_MIN_MS = 2_000, RETRY_MAX_MS = 60_000;
+const RETRY_MIN_MS = 2_000;
+export const RETRY_MAX_MS = 60_000;
 /** Kod zamknięcia od serwera: gracz wyszedł z pokoju – nie łączymy się ponownie. */
 export const CLOSE_LEFT = 4001;
+/** Kod zamknięcia od serwera: za dużo urządzeń na koncie – wracamy dopiero po długiej przerwie, żeby się nie wypychać. */
+export const CLOSE_REPLACED = 4002;
 
 interface Sock {
   readyState: number; protocol: string;
@@ -159,6 +162,7 @@ export class Live {
       this.ws = null;
       this.down();
       if (e.code === CLOSE_LEFT) { this.want = false; this.onLeft?.(); return; }
+      if (e.code === CLOSE_REPLACED) this.retryMs = RETRY_MAX_MS;
       this.retry();
     };
   }

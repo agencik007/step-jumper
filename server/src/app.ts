@@ -35,8 +35,12 @@ export const MAX_SKIN_BYTES = 1_500_000;
 const HASH_RE = /^[0-9a-f]{64}$/;
 /** Pokoje znajomych: tylu graczy mieści pokój. */
 export const ROOM_MAX_MEMBERS = 50;
-/** Zgadywanie hasła pokoju: najwyżej tyle błędnych prób w oknie czasu – potem pokój czeka na koniec okna. */
-export const ROOM_FAIL_MAX = 20, ROOM_FAIL_WINDOW = 10 * 60_000;
+/**
+ * Zgadywanie hasła pokoju: w oknie czasu najwyżej ROOM_FAIL_PER_PLAYER błędnych prób z jednego konta (potem to konto
+ * czeka na koniec okna) i ROOM_FAIL_MAX na cały pokój – wysoko, żeby jedna osoba nie blokowała dołączania innym.
+ * Do tego limit na adres IP i pokój (RL_ROOM_JOIN w wrangler.jsonc).
+ */
+export const ROOM_FAIL_PER_PLAYER = 10, ROOM_FAIL_MAX = 200, ROOM_FAIL_WINDOW = 10 * 60_000;
 
 /** Odpowiedź z błędem, którą handler może po prostu rzucić. */
 class ApiError extends Error {
@@ -311,10 +315,13 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const state: SimState | null = run.checkpoint ? JSON.parse(run.checkpoint) : null;
     if (!state?.over) return reject(c, run.id, 'not_over');
     const t = now();
-    if (t - run.issued_at < (state.tick * 1000) / TICK_RATE) return reject(c, run.id, 'too_fast');
+    // bieg z wyścigu nie mógł ruszyć przed startem, choć bilet można wziąć już w odliczaniu (zapas na różnicę zegarów)
+    const match = run.mode === 'match' && run.match_id ? await loadMatch(c.env.DB, run.match_id) : null;
+    const began = match ? Math.max(run.issued_at, match.starts_at - MATCH_CUT_EARLY_MS) : run.issued_at;
+    if (t - began < (state.tick * 1000) / TICK_RATE) return reject(c, run.id, 'too_fast');
     const sc = score(state);
     if (body.score !== sc) return reject(c, run.id, 'score_mismatch');
-    if (run.mode === 'match') return finishMatchRun(c, run, state, sc, char, skin, body);
+    if (run.mode === 'match') return finishMatchRun(c, run, match, state, sc, char, skin, body);
 
     const db = c.env.DB, p = c.var.player, keys = periodKeys(t);
     const prev = new Map(
@@ -324,6 +331,8 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const upsert = db.prepare(
       'INSERT INTO bests (period, player_id, score, floor, combo, char_id, skin, run_id, achieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
       'ON CONFLICT (period, player_id) DO UPDATE SET score = excluded.score, floor = excluded.floor, combo = excluded.combo, ' +
+      // uprawnienie do wysłania paczki zostaje przy tej samej paczce, nowa musi na nie zasłużyć
+      'skin_ok = CASE WHEN bests.skin IS excluded.skin THEN bests.skin_ok ELSE 0 END, ' +
       'char_id = excluded.char_id, skin = excluded.skin, run_id = excluded.run_id, achieved_at = excluded.achieved_at WHERE excluded.score > bests.score',
     );
     await db.batch([
@@ -345,8 +354,12 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
       ranks[k] = await rankOf(db, keys[k], improved[k] ? { score: sc, achieved_at: t, player_id: p.id } : { ...old!, player_id: p.id });
     }
     // bieg z własną postacią wszedł do najlepszej trójki, a serwer nie ma jeszcze tej paczki – gra ją dośle (PUT /v1/skins/:hash)
-    const top = PERIODS.some((k) => improved[k] && ranks[k] <= REPLAY_TOP);
-    const needSkin = !!skin && top && !(await db.prepare('SELECT 1 FROM skins WHERE hash = ?').bind(skin).first());
+    const top = PERIODS.filter((k) => improved[k] && ranks[k] <= REPLAY_TOP);
+    const needSkin = !!skin && top.length > 0 && !(await db.prepare('SELECT 1 FROM skins WHERE hash = ?').bind(skin).first());
+    // prawo do wysłania zapisujemy teraz – paczka może przyjść później, gdy ranking będzie już inny
+    if (needSkin) {
+      await db.batch(top.map((k) => db.prepare('UPDATE bests SET skin_ok = 1 WHERE period = ? AND player_id = ? AND skin = ?').bind(keys[k], p.id, skin)));
+    }
     // pokój znajomych: wynik idzie do znajomych na żywo, ale tylko gdy coś znaczy – najlepszy dziś (stąd też rekord
     // życiowy, rekord pokoju i wyprzedzenie kogoś w tygodniu). Co gorszego niż rekord dnia – znajomych nie zajmuje.
     if (p.room_id && improved.day) {
@@ -463,6 +476,18 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     return c.json({ room: { name: name.nick, members: 1 } }, 201);
   });
 
+  /** Licznik błędnych haseł w wierszu tabeli: kolumny <prefix>_window i <prefix>_count (nazwy tylko z kodu). */
+  function failCounter(db: D1Database, table: 'players' | 'rooms', prefix: 'join_fail' | 'fail', id: string) {
+    const w = `${prefix}_window`, n = `${prefix}_count`;
+    return {
+      /** Zajmuje jedną próbę; false = limit w tym oknie wyczerpany. */
+      take: async (win: number, max: number) => !!(await db.prepare(
+        `UPDATE ${table} SET ${n} = CASE WHEN ${w} = ?1 THEN ${n} + 1 ELSE 1 END, ${w} = ?1 WHERE id = ?2 AND (${w} != ?1 OR ${n} < ?3)`,
+      ).bind(win, id, max).run()).meta.changes,
+      giveBack: (win: number) => db.prepare(`UPDATE ${table} SET ${n} = ${n} - 1 WHERE id = ?1 AND ${w} = ?2 AND ${n} > 0`).bind(id, win).run(),
+    };
+  }
+
   // Dołączenie nazwą i hasłem. Gracz jest najwyżej w jednym pokoju – wejście do nowego to wyjście ze starego.
   app.post('/v1/rooms/join', requirePlayer, async (c) => {
     const body = await readJson(c), p = c.var.player, db = c.env.DB, t = now();
@@ -470,20 +495,24 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     if (!p.nick) throw fail(400, 'nick_required');
     const name = checkRoomName(body.name);
     const room = name.ok
-      ? await db.prepare('SELECT id, name, pass_salt, pass_hash, fail_window, fail_count FROM rooms WHERE name_key = ?').bind(name.key)
-        .first<{ id: string; name: string; pass_salt: string; pass_hash: string; fail_window: number; fail_count: number }>()
+      ? await db.prepare('SELECT id, name, pass_salt, pass_hash FROM rooms WHERE name_key = ?').bind(name.key)
+        .first<{ id: string; name: string; pass_salt: string; pass_hash: string }>()
       : null;
     if (!room) throw fail(404, 'room_not_found');
     if (room.id === p.room_id) return c.json({ room: { name: room.name, members: await memberCount(db, room.id) } });
 
+    const ip = c.req.header('cf-connecting-ip');
+    if (ip && c.env.RL_ROOM_JOIN && !(await c.env.RL_ROOM_JOIN.limit({ key: `${ip}:${room.id}` })).success) throw fail(429, 'room_busy');
+    // Próbę rezerwujemy w licznikach przed sprawdzeniem hasła (jednym warunkowym UPDATE), więc równoległe zapytania
+    // nie przekroczą limitu; dobre hasło ją oddaje.
     const win = Math.floor(t / ROOM_FAIL_WINDOW);
-    if (room.fail_window === win && room.fail_count >= ROOM_FAIL_MAX) throw fail(429, 'room_locked');
+    const mine = failCounter(db, 'players', 'join_fail', p.id), theirs = failCounter(db, 'rooms', 'fail', room.id);
+    if (!(await mine.take(win, ROOM_FAIL_PER_PLAYER))) throw fail(429, 'room_locked');
+    if (!(await theirs.take(win, ROOM_FAIL_MAX))) { await mine.giveBack(win); throw fail(429, 'room_locked'); }
     const pass = checkPassword(body.password);
-    if (pass === null || !sameHash(room.pass_hash, await passwordHash(pass, room.pass_salt))) {
-      await db.prepare('UPDATE rooms SET fail_count = CASE WHEN fail_window = ?1 THEN fail_count + 1 ELSE 1 END, fail_window = ?1 WHERE id = ?2')
-        .bind(win, room.id).run();
-      throw fail(403, 'room_password');
-    }
+    if (pass === null || !sameHash(room.pass_hash, await passwordHash(pass, room.pass_salt))) throw fail(403, 'room_password');
+    await mine.giveBack(win);
+    await theirs.giveBack(win);
     const n = await memberCount(db, room.id);
     if (n >= ROOM_MAX_MEMBERS) throw fail(409, 'room_full');
     await db.batch(enterRoom(db, p, room.id));
@@ -554,10 +583,10 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
   }
 
   // Zatwierdzenie biegu z wyścigu: do tabeli wyścigu, nie do rankingu. Znajomi dostają nowy wynik na żywo.
-  async function finishMatchRun(c: Ctx, run: RunRow, state: SimState, sc: number, char: string, skin: string | null, body: Record<string, unknown>) {
+  async function finishMatchRun(c: Ctx, run: RunRow, m: MatchRow | null, state: SimState, sc: number, char: string, skin: string | null, body: Record<string, unknown>) {
     const db = c.env.DB, p = c.var.player, t = now();
-    const m = run.match_id ? await loadMatch(db, run.match_id) : null;
-    if (!m || t > m.ends_at + MATCH_GRACE_MS) return reject(c, run.id, 'match_closed');
+    // tylko członek pokoju wyścigu – kto w trakcie biegu wyszedł albo przeszedł gdzie indziej, tabeli już nie zmienia
+    if (!m || m.room_id !== p.room_id || t > m.ends_at + MATCH_GRACE_MS) return reject(c, run.id, 'match_closed');
     await db.batch([
       db.prepare(
         "UPDATE runs SET status = 'verified', checkpoint = NULL, finished_at = ?, updated_at = ?, score = ?, floor = ?, combo = ?, " +
@@ -666,8 +695,8 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
 
   // ───────────────────────── własne postacie ─────────────────────────
 
-  // Paczka postaci z najlepszej trójki: serwer przyjmie ją tylko od gracza, którego wynik w rankingu jest rozegrany tą postacią,
-  // i tylko gdy skrót zgadza się z zawartością. Zawartości (obrazków) nie rozpakowuje – gra sprawdza ją przy wczytaniu.
+  // Paczka postaci z najlepszej trójki: serwer przyjmie ją tylko od gracza, którego wynik rozegrany tą postacią wszedł do
+  // trójki (bests.skin_ok), i tylko gdy skrót zgadza się z zawartością. Zawartości (obrazków) nie rozpakowuje – gra sprawdza ją przy wczytaniu.
   app.put('/v1/skins/:hash', requirePlayer, async (c) => {
     const hash = c.req.param('hash') ?? '', db = c.env.DB, p = c.var.player;
     if (!HASH_RE.test(hash)) throw fail(404, 'not_found');
@@ -675,7 +704,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const data = await readCapped(c.req.raw, MAX_SKIN_BYTES);
     if (data.length < 4 || data[0] !== 0x50 || data[1] !== 0x4b || data[2] !== 3 || data[3] !== 4) throw fail(400, 'bad_skin');
     if ((await sha256hex(data)) !== hash) throw fail(400, 'hash_mismatch');
-    if (!(await db.prepare('SELECT 1 FROM bests WHERE player_id = ? AND skin = ?').bind(p.id, hash).first())) throw fail(403, 'not_needed');
+    if (!(await db.prepare('SELECT 1 FROM bests WHERE player_id = ? AND skin = ? AND skin_ok = 1').bind(p.id, hash).first())) throw fail(403, 'not_needed');
     await db.prepare('INSERT OR IGNORE INTO skins (hash, player_id, data, created_at) VALUES (?, ?, ?, ?)').bind(hash, p.id, data, now()).run();
     return c.json({ hash }, 201);
   });
