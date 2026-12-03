@@ -110,7 +110,8 @@ w biegu oraz zdarzenia `floor` / `combo` podaje gra i serwer ich nie sprawdza �
 biegów. Zdarzenie `score` wysyła sam serwer po zatwierdzeniu biegu (`POST /v1/runs/:id/finish` → `HUB_EVENT`), gdy to najlepszy
 wynik gracza dziś: `best` – rekord życiowy, `roomBest` – lepszy od najlepszych wyników wszystkich w pokoju, `over` – klucze
 graczy pokoju wyprzedzonych w rankingu tygodnia. Zdarzenia gracza nie trafiają do jego własnych urządzeń. Gniazdo bez
-wiadomości przez 75 s jest zamykane (kod 4000). Wyjście z pokoju, przejście do innego i usunięcie konta zamykają połączenia
+wiadomości przez 75 s jest zamykane (kod 4000). Jedno konto ma najwyżej 3 gniazda – kolejne zastępuje najdawniej słyszane
+(kod 4002 – gra wraca dopiero po minucie); pokój mieści 100 gniazd (`429`). Wyjście z pokoju, przejście do innego i usunięcie konta zamykają połączenia
 gracza (kod 4001 – gra nie łączy się wtedy ponownie). Gra łączy się tylko z kartą na wierzchu.
 
 Koszty (plan Workers Free, stan na 2026 – sprawdź aktualny cennik): każda wiadomość od gry to 1/20 zapytania Durable Object

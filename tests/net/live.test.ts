@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hub } from '../../server/src/hub';
 import type { HubSocket } from '../../server/src/hub';
-import { CLOSE_LEFT, Live, PING_MS, PLAY_EVERY_MS } from '../../src/net/live';
+import { CLOSE_LEFT, CLOSE_REPLACED, Live, PING_MS, PLAY_EVERY_MS, RETRY_MAX_MS } from '../../src/net/live';
+import { MAX_PLAYER_SOCKETS } from '../../server/src/hub';
 
 let hub: Hub, server: ServerSide[] = [], received: any[] = [];
 let online = true;                                     // czy „serwer” przyjmuje połączenia
@@ -26,6 +27,7 @@ class FakeWs {
     setTimeout(() => {
       if (!online) { this.readyState = 3; this.onerror?.({}); this.onclose?.({ code: 1006 }); return; }
       const pid = protocols[1];
+      if (!hub.admit(pid)) { this.readyState = 3; this.onclose?.({ code: 1006 }); return; }
       this.srv = new ServerSide(this); server.push(this.srv);
       hub.join(this.srv, { pid, k: `k-${pid}`, nick: pid, tag: pid.toUpperCase().slice(0, 4) });   // jak Durable Object: przed „open”
       this.readyState = 1; this.protocol = 'sj'; this.onopen?.({});
@@ -114,6 +116,17 @@ describe('lista obecnych w grze', () => {
     expect(b.connected).toBe(false);
     expect(a.players.map((p) => p.k)).toEqual(['k-ala']);
     expect(CLOSE_LEFT).toBe(4001);
+  });
+
+  test('zastąpione przez kolejne urządzenie – wraca dopiero po długiej przerwie, bez wzajemnego rozłączania', async () => {
+    const devices = Array.from({ length: MAX_PLAYER_SOCKETS + 1 }, () => client('ala'));
+    for (const d of devices) { d.start(); await vi.advanceTimersByTimeAsync(100); }
+    expect(devices.map((d) => d.connected)).toEqual([false, true, true, true]);
+    await vi.advanceTimersByTimeAsync(RETRY_MAX_MS - 5_000);
+    expect(server).toHaveLength(MAX_PLAYER_SOCKETS + 1);   // nikt nie łączył się ponownie
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(devices[0].connected).toBe(true);
+    expect(CLOSE_REPLACED).toBe(4002);
   });
 
   test('find łączy wiersz rankingu z obecnym graczem', async () => {

@@ -1,6 +1,6 @@
 // Obecność w pokoju znajomych (server/src/hub.ts) na udawanych gniazdach: lista, stany, wyjścia, martwe połączenia.
 import { describe, expect, test } from 'vitest';
-import { Hub, MAX_SOCKETS, STALE_MS, STATUS_MIN_MS } from '../../server/src/hub';
+import { Hub, MAX_PLAYER_SOCKETS, MAX_SOCKETS, STALE_MS, STATUS_MIN_MS } from '../../server/src/hub';
 import type { HubSocket } from '../../server/src/hub';
 
 class FakeSocket implements HubSocket {
@@ -111,6 +111,32 @@ describe('lista obecnych', () => {
     expect(r.hub.hasRoom).toBe(true);
     r.connect('ostatni');
     expect(r.hub.hasRoom).toBe(false);
+  });
+
+  /** Jak /connect w Durable Object: najpierw admit, potem przyjęcie gniazda. */
+  const admitted = (r: ReturnType<typeof room>, pid: string) => { r.clock.now += 10; return r.hub.admit(pid) ? r.connect(pid) : null; };
+
+  test('jedno konto ma najwyżej kilka gniazd: nowe zastępuje najdawniej słyszane', () => {
+    const r = room();
+    const other = admitted(r, 'bob')!;
+    const mine = Array.from({ length: MAX_PLAYER_SOCKETS }, () => admitted(r, 'ala')!);
+    r.send(mine[0], { t: 'ping' });                     // pierwsze właśnie się odezwało – najdawniej słyszane jest drugie
+    const next = admitted(r, 'ala')!;
+    expect(mine.map((s) => s.closed)).toEqual([null, 4002, null]);
+    expect(next.closed).toBeNull();
+    for (let i = 0; i < 10; i++) admitted(r, 'ala');
+    expect(r.hub.players().map((p) => p.k)).toEqual(['k-bob', 'k-ala']);
+    expect(other.closed).toBeNull();
+  });
+
+  test('jedno konto nie zajmie całego pokoju; w pełnym pokoju może połączyć się ponownie', () => {
+    const r = room();
+    const all = Array.from({ length: MAX_SOCKETS }, () => admitted(r, 'ala'));
+    expect(all.filter((s) => s!.closed == null)).toHaveLength(MAX_PLAYER_SOCKETS);
+    for (let i = 0; i < MAX_SOCKETS - MAX_PLAYER_SOCKETS; i++) r.connect(`p${i}`);
+    expect(r.hub.hasRoom).toBe(false);
+    expect(admitted(r, 'nowy')).toBeNull();
+    expect(admitted(r, 'ala')).not.toBeNull();
   });
 });
 
