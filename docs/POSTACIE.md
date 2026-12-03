@@ -117,7 +117,8 @@ z ustawieniami. Przy wczytaniu ten plik jest opcjonalny.
 - Dla głowy zamiast `adjust`: `"head": { "k": 1 }` (wielkość głowy; `"photo": true` – głowa ze zdjęcia twarzy, nieudostępniana)
   i `"colors": { "skin", "shirt", "pants", "shoes" }` (`#rrggbb`).
 
-Limity: do 10 własnych postaci, obrazek do 8 MB przed obróbką, ZIP do 48 MB. Kreator przycina każdy obrazek
+Limity: do 10 własnych postaci, obrazek do 8 MB i do 4096 × 4096 px (bok najwyżej 8192 px) przed obróbką, ZIP do 48 MB.
+Paczki z rankingu gra przyjmuje tylko bez kompresji, do 1,5 MB, z obrazkami PNG do 1024 px. Kreator przycina każdy obrazek
 do sylwetki, zmniejsza do 1024 px i zapisuje od nowa jako PNG (bez metadanych).
 
 ## Polecenie dla czatu AI – 12 klatek

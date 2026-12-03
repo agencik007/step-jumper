@@ -123,6 +123,14 @@ test('przykładowa postać z kreatora i zgoda na udostępnienie: bez zgody posta
   await expect(page.locator('#crList li')).toContainText('udostępniana');
   await expect.poll(hash, { timeout: 45_000 }).toMatch(/^[0-9a-f]{64}$/);   // pakowanie w tle – zob. test.slow() wyżej
 
+  // uczciwa paczka mieści się w ciasnych limitach rankingu – inni zobaczą postać na podium i w powtórce
+  expect(await page.evaluate(async (h) => {
+    const path = '/src/game/skins.js';
+    const skins = await import(/* @vite-ignore */ path);
+    const sk = await skins.previewPack(await skins.packBytes(h), h);
+    return Object.keys(sk?.frames ?? {}).length;
+  }, (await hash())!)).toBe(12);
+
   // cofnięcie zgody – skrót znika
   await page.locator('#crList li button', { hasText: 'Edytuj' }).click();
   await page.uncheck('#crShare');
