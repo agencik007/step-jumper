@@ -328,6 +328,8 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const upsert = db.prepare(
       'INSERT INTO bests (period, player_id, score, floor, combo, char_id, skin, run_id, achieved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
       'ON CONFLICT (period, player_id) DO UPDATE SET score = excluded.score, floor = excluded.floor, combo = excluded.combo, ' +
+      // uprawnienie do wysłania paczki zostaje przy tej samej paczce, nowa musi na nie zasłużyć
+      'skin_ok = CASE WHEN bests.skin IS excluded.skin THEN bests.skin_ok ELSE 0 END, ' +
       'char_id = excluded.char_id, skin = excluded.skin, run_id = excluded.run_id, achieved_at = excluded.achieved_at WHERE excluded.score > bests.score',
     );
     await db.batch([
@@ -349,8 +351,12 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
       ranks[k] = await rankOf(db, keys[k], improved[k] ? { score: sc, achieved_at: t, player_id: p.id } : { ...old!, player_id: p.id });
     }
     // bieg z własną postacią wszedł do najlepszej trójki, a serwer nie ma jeszcze tej paczki – gra ją dośle (PUT /v1/skins/:hash)
-    const top = PERIODS.some((k) => improved[k] && ranks[k] <= REPLAY_TOP);
-    const needSkin = !!skin && top && !(await db.prepare('SELECT 1 FROM skins WHERE hash = ?').bind(skin).first());
+    const top = PERIODS.filter((k) => improved[k] && ranks[k] <= REPLAY_TOP);
+    const needSkin = !!skin && top.length > 0 && !(await db.prepare('SELECT 1 FROM skins WHERE hash = ?').bind(skin).first());
+    // prawo do wysłania zapisujemy teraz – paczka może przyjść później, gdy ranking będzie już inny
+    if (needSkin) {
+      await db.batch(top.map((k) => db.prepare('UPDATE bests SET skin_ok = 1 WHERE period = ? AND player_id = ? AND skin = ?').bind(keys[k], p.id, skin)));
+    }
     // pokój znajomych: wynik idzie do znajomych na żywo, ale tylko gdy coś znaczy – najlepszy dziś (stąd też rekord
     // życiowy, rekord pokoju i wyprzedzenie kogoś w tygodniu). Co gorszego niż rekord dnia – znajomych nie zajmuje.
     if (p.room_id && improved.day) {
@@ -686,8 +692,8 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
 
   // ───────────────────────── własne postacie ─────────────────────────
 
-  // Paczka postaci z najlepszej trójki: serwer przyjmie ją tylko od gracza, którego wynik w rankingu jest rozegrany tą postacią,
-  // i tylko gdy skrót zgadza się z zawartością. Zawartości (obrazków) nie rozpakowuje – gra sprawdza ją przy wczytaniu.
+  // Paczka postaci z najlepszej trójki: serwer przyjmie ją tylko od gracza, którego wynik rozegrany tą postacią wszedł do
+  // trójki (bests.skin_ok), i tylko gdy skrót zgadza się z zawartością. Zawartości (obrazków) nie rozpakowuje – gra sprawdza ją przy wczytaniu.
   app.put('/v1/skins/:hash', requirePlayer, async (c) => {
     const hash = c.req.param('hash') ?? '', db = c.env.DB, p = c.var.player;
     if (!HASH_RE.test(hash)) throw fail(404, 'not_found');
@@ -695,7 +701,7 @@ export function createApp(deps: { now?: () => number; roomEvent?: RoomEventFn } 
     const data = await readCapped(c.req.raw, MAX_SKIN_BYTES);
     if (data.length < 4 || data[0] !== 0x50 || data[1] !== 0x4b || data[2] !== 3 || data[3] !== 4) throw fail(400, 'bad_skin');
     if ((await sha256hex(data)) !== hash) throw fail(400, 'hash_mismatch');
-    if (!(await db.prepare('SELECT 1 FROM bests WHERE player_id = ? AND skin = ?').bind(p.id, hash).first())) throw fail(403, 'not_needed');
+    if (!(await db.prepare('SELECT 1 FROM bests WHERE player_id = ? AND skin = ? AND skin_ok = 1').bind(p.id, hash).first())) throw fail(403, 'not_needed');
     await db.prepare('INSERT OR IGNORE INTO skins (hash, player_id, data, created_at) VALUES (?, ?, ?, ?)').bind(hash, p.id, data, now()).run();
     return c.json({ hash }, 201);
   });
