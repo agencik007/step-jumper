@@ -12,8 +12,8 @@
 // Drugi magazyn – 'packs': paczki ZIP do wysłania na serwer (postać w najlepszej trójce rankingu), { hash, key, data, at }.
 // key = id postaci + czas zmiany, więc ta sama postać ma zawsze tę samą paczkę i ten sam skrót.
 import {
-  DEFAULT_COLORS, FRAMES, HEAD, HEAD_R, MAX_CHARS, MAX_FILE, MAX_SIDE, PACK_JSON, alphaBox, assignFiles, biggestCircle, cleanName, layoutFrames, packJson,
-  parsePackJson,
+  DEFAULT_COLORS, FRAMES, HEAD, HEAD_R, IMAGE_HEAD, MAX_CHARS, MAX_FILE, MAX_SIDE, PACK_JSON, alphaBox, assignFiles, biggestCircle, cleanName, imageSize,
+  layoutFrames, packJson, parsePackJson,
 } from './skinpack.js';
 import { unzip, zipFiles } from './zip.js';
 
@@ -55,11 +55,27 @@ export const newId = () => `c${Date.now().toString(36)}${Math.floor(Math.random(
 const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
 const toBlob = (cv) => new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('encode'))), 'image/png'));
 
+/** Limity obrazka przed dekodowaniem: plik gracza i paczka z rankingu (gra zapisuje postacie jako PNG do MAX_SIDE px). */
+export const LOCAL_IMG = { side: 8192, pixels: 4096 * 4096, types: ['png', 'webp'] };
+export const REMOTE_IMG = { side: MAX_SIDE, pixels: MAX_SIDE * MAX_SIDE, types: ['png'] };
+/** Tyle pikseli naraz dekoduje readPack: zwykła paczka idzie cała równolegle, wielkie obrazki – po kilka. */
+const DECODE_PIXELS = 2 * LOCAL_IMG.pixels;
+const headSize = async (blob) => imageSize(new Uint8Array(await blob.slice(0, IMAGE_HEAD).arrayBuffer()));
+
 /**
  * Wczytany plik → PNG przycięty do sylwetki i zmniejszony do MAX_SIDE. Ponowne kodowanie przez canvas usuwa
- * też metadane i cokolwiek innego, co było w pliku. Rzuca 'decode' (nie obrazek) albo 'empty' (cały przezroczysty).
+ * też metadane i cokolwiek innego, co było w pliku. Rzuca 'decode' (nie obrazek), 'big' (za duże wymiary, sprawdzane
+ * w nagłówku przed dekodowaniem) albo 'empty' (cały przezroczysty).
  */
-export async function prepareImage(blob) {
+export async function prepareImage(blob, limits = LOCAL_IMG) {
+  return toBlob(await cropImage(blob, limits));
+}
+
+/** Pamięciożerna część prepareImage (pełny obraz w pikselach): dekodowanie i przycięcie do płótna najwyżej MAX_SIDE. */
+async function cropImage(blob, limits) {
+  const size = await headSize(blob);
+  if (!size || !limits.types.includes(size.type)) throw new Error('decode');
+  if (size.w > limits.side || size.h > limits.side || size.w * size.h > limits.pixels) throw new Error('big');
   let bmp;
   try { bmp = await createImageBitmap(blob); } catch { throw new Error('decode'); }
   const cv = canvasOf(bmp.width, bmp.height), c = cv.getContext('2d', { willReadFrequently: true });
@@ -70,8 +86,7 @@ export async function prepareImage(blob) {
   const box = alphaBox(a, cv.width, cv.height);
   if (!box) throw new Error('empty');
   const k = Math.min(1, MAX_SIDE / Math.max(box.w, box.h));
-  const out = scaledCanvas(cv, box.x, box.y, box.w, box.h, Math.round(box.w * k), Math.round(box.h * k));
-  return toBlob(out);
+  return scaledCanvas(cv, box.x, box.y, box.w, box.h, Math.round(box.w * k), Math.round(box.h * k));
 }
 
 /** Zmniejszanie po połowie (ładniej niż jednym krokiem) aż do docelowego rozmiaru. */
@@ -162,21 +177,25 @@ export async function loadSkin(id) {
 export const failure = (key, vars) => Object.assign(new Error(key), { key, vars });
 const baseName = (n) => String(n).split(/[\\/]/).pop();
 
+/** Limity rozpakowania: plik gracza z kreatora i paczka z rankingu (gra pakuje bez kompresji, serwer bierze do 1,5 MB). */
+const LOCAL_ZIP = { maxTotal: 96 * 1024 * 1024 };         // limit jednego obrazka (MAX_FILE) – w readPack, tylko dla klatek
+const REMOTE_ZIP = { maxTotal: 1_500_000, maxFile: 1_500_000, storeOnly: true };
+
 /** ZIP → pliki paczki (obrazki i character.json) jako { name, blob }. */
-export async function unpackZip(bytes) {
+export async function unpackZip(bytes, limits = LOCAL_ZIP) {
   let un;
   try {
-    un = await unzip(bytes, { maxTotal: 96 * 1024 * 1024, wanted: (n) => /\.(png|webp|json)$/i.test(n) });
+    un = await unzip(bytes, { ...limits, wanted: (n) => /\.(png|webp|json)$/i.test(n) });
   } catch (e) { throw failure(e.message === 'big' ? 'cr.err.big' : 'cr.err.zip'); }
   return un.map((u) => ({ name: u.name, blob: new Blob([u.data]) }));
 }
 
 /**
  * Pliki paczki → klatki postaci: przypisanie po nazwach (skinpack.js → assignFiles), ustawienia z character.json
- * i obrazki przygotowane do zapisu (prepareImage, wszystkie naraz). Rzuca failure('cr.err.…').
+ * i obrazki przygotowane do zapisu (jak prepareImage). Rzuca failure('cr.err.…').
  * @param {{ name: string, blob: Blob }[]} entries
  */
-export async function readPack(entries) {
+export async function readPack(entries, limits = LOCAL_IMG) {
   const json = entries.find((e) => baseName(e.name).toLowerCase() === PACK_JSON);
   const cfg = json ? parsePackJson(await json.blob.text()) : null;
   const a = assignFiles(entries.map((e) => e.name));
@@ -184,16 +203,33 @@ export async function readPack(entries) {
   const byName = new Map(entries.map((e) => [e.name, e.blob]));
   const pairs = Object.entries(a.map);
   if (pairs.some(([, name]) => byName.get(name).size > MAX_FILE)) throw failure('cr.err.big');
-  // wszystkie obrazki naraz: kodowanie PNG bywa wolne (przeglądarka robi je w tle), a równolegle trwa tyle co jedno
-  const ready = await Promise.all(pairs.map(([, name]) => prepareImage(byName.get(name)).catch(() => null)));
-  const bad = pairs.findIndex((_, i) => !ready[i]);
+  // Dekodujemy partiami o ograniczonej łącznej liczbie pikseli, żeby paczka wielkich obrazków nie zjadła pamięci.
+  // Kodowanie PNG idzie równolegle dla wszystkich: przeglądarka robi je w tle, w wolnych chwilach – czekanie na każde
+  // po kolei trwałoby wielokrotnie dłużej.
+  const sizes = await Promise.all(pairs.map(([, name]) => headSize(byName.get(name))));
+  const batches = [];
+  let pixels = Infinity;
+  pairs.forEach(([, name], i) => {
+    const n = sizes[i] ? sizes[i].w * sizes[i].h : 0;
+    if (pixels + n > DECODE_PIXELS) { batches.push([]); pixels = 0; }
+    batches.at(-1).push(name); pixels += n;
+  });
+  const encoding = [];
+  for (const batch of batches) {
+    const canvases = await Promise.all(batch.map((name) => cropImage(byName.get(name), limits).catch((e) => {
+      throw e.message === 'big' ? failure('cr.err.big') : failure('cr.err.image', { file: baseName(name) });
+    })));
+    for (const cv of canvases) encoding.push(toBlob(cv).catch(() => null));
+  }
+  const ready = await Promise.all(encoding);
+  const bad = ready.indexOf(null);
   if (bad >= 0) throw failure('cr.err.image', { file: baseName(pairs[bad][1]) });
   return { type: a.type, byOrder: a.byOrder, extra: a.extra.map(baseName), cfg, files: Object.fromEntries(pairs.map(([role], i) => [role, ready[i]])) };
 }
 
 /** Postać z rankingu (paczka ZIP o skrócie hash) jako rekord – bez zapisu (powtórki, podium). */
 async function recordFromPack(bytes, hash, author) {
-  const p = await readPack(await unpackZip(bytes));
+  const p = await readPack(await unpackZip(bytes, REMOTE_ZIP), REMOTE_IMG);
   return {
     id: newId(), name: cleanName(p.cfg?.name || author, 'TOP3'), type: p.type, files: p.files, adjust: p.cfg?.adjust ?? {},
     colors: p.cfg?.colors ?? { ...DEFAULT_COLORS }, headK: p.cfg?.headK ?? 1, created: Date.now(), source: hash, author: cleanName(author), share: false,

@@ -60,18 +60,25 @@ export class FaceCam {
   constructor(video, overlay, { onState, onAuto }) {
     this.video = video; this.overlay = overlay; this.onState = onState; this.onAuto = onAuto;
     this.stream = null; this.raf = 0; this.okSince = 0; this.lastT = -1; this.light = null; this.lightAt = 0;
-    this.faces = []; this.auto = true;
+    this.faces = []; this.auto = true; this.closed = false;
     this.tiny = canvasOf(48, 36);
   }
 
-  /** Włącza przedni aparat. Rzuca błąd z polem cam (camError). */
+  /** Włącza przedni aparat. Rzuca błąd z polem cam (camError) – także gdy w trakcie włączania ktoś zawołał stop(). */
   async start() {
     if (!navigator.mediaDevices?.getUserMedia) throw camError({ name: 'NotFoundError' });
+    let stream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
       });
     } catch (e) { throw camError(e); }
+    // widok zamknięto, zanim aparat się włączył: gasimy go od razu i nie ruszamy <video> (może już służyć nowemu aparatowi)
+    if (this.closed) {
+      for (const tr of stream.getTracks()) tr.stop();
+      throw camError({ name: 'AbortError' });
+    }
+    this.stream = stream;
     const v = this.video;
     v.srcObject = this.stream;
     v.muted = true; v.playsInline = true;
@@ -109,7 +116,9 @@ export class FaceCam {
 
   pause() { cancelAnimationFrame(this.raf); this.raf = 0; this.okSince = 0; }
 
+  /** Wyłącza aparat na dobre – do ponownego włączenia trzeba nowego FaceCam. */
   stop() {
+    this.closed = true;
     this.pause();
     for (const tr of this.stream?.getTracks() ?? []) tr.stop();
     this.stream = null;

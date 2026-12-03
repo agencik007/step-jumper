@@ -139,6 +139,28 @@ export function alphaBox(alpha, w, h, thr = 24) {
   return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
+/**
+ * Wymiary obrazka z samego nagłówka (PNG albo WebP) – bez dekodowania. Przeglądarka rezerwuje 4 bajty na piksel,
+ * więc mały plik z wielkimi wymiarami potrafi zjeść gigabajty; po nagłówku odrzucamy go wcześniej.
+ * @param {Uint8Array} b początek pliku (wystarczy IMAGE_HEAD bajtów)
+ * @returns {{ w: number, h: number, type: 'png' | 'webp' } | null} null – inny format albo ucięty nagłówek
+ */
+export function imageSize(b) {
+  const at = (p, s) => [...s].every((c, i) => b[p + i] === c.charCodeAt(0));
+  const le = (p, n) => { let v = 0; for (let i = n - 1; i >= 0; i--) v = v * 256 + b[p + i]; return v; };
+  const be32 = (p) => ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0;
+  const out = (w, h, type) => (w > 0 && h > 0 ? { w, h, type } : null);
+  if (b.length >= 24 && b[0] === 0x89 && at(1, 'PNG\r\n\x1a\n') && at(12, 'IHDR')) return out(be32(16), be32(20), 'png');
+  if (b.length < 25 || !at(0, 'RIFF') || !at(8, 'WEBP')) return null;
+  if (at(12, 'VP8L')) { if (b[20] !== 0x2f) return null; const v = le(21, 4); return out((v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1, 'webp'); }
+  if (b.length < 30) return null;
+  if (at(12, 'VP8X')) return out(le(24, 3) + 1, le(27, 3) + 1, 'webp');
+  if (at(12, 'VP8 ') && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return out(le(26, 2) & 0x3fff, le(28, 2) & 0x3fff, 'webp');
+  return null;
+}
+/** Tyle bajtów z początku pliku wystarcza imageSize. */
+export const IMAGE_HEAD = 32;
+
 const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 /**

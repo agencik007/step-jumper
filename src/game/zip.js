@@ -51,18 +51,33 @@ export function zipFiles(files, date = new Date()) {
   return out;
 }
 
-async function inflate(data) {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+/** Rozpakowuje deflate porcjami i przerywa po przekroczeniu limitu – bez wczytywania całości do pamięci. */
+async function inflate(data, limit) {
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > limit) { await reader.cancel(); throw new Error('big'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let p = 0;
+  for (const a of parts) { out.set(a, p); p += a.length; }
+  return out;
 }
 
 /**
  * Rozpakowuje ZIP. Katalogi pomija; pliki z nieobsługiwaną metodą (np. szyfrowane) – też.
  * @param {Uint8Array} bytes
- * @param {{ maxTotal?: number, wanted?: (name: string) => boolean }} [opts] limit rozpakowanych bajtów; które pliki czytać
+ * @param {{ maxTotal?: number, maxFile?: number, storeOnly?: boolean, wanted?: (name: string) => boolean }} [opts]
+ *   limit rozpakowanych bajtów razem i w jednym pliku (liczone faktyczne bajty, nie rozmiary zadeklarowane w archiwum);
+ *   storeOnly – tylko pliki bez kompresji; które pliki czytać
  * @returns {Promise<{ name: string, data: Uint8Array }[]>}
  */
-export async function unzip(bytes, { maxTotal = 64 * 1024 * 1024, wanted = () => true } = {}) {
+export async function unzip(bytes, { maxTotal = 64 * 1024 * 1024, maxFile = maxTotal, storeOnly = false, wanted = () => true } = {}) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let e = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) if (v.getUint32(i, true) === 0x06054b50) { e = i; break; }
@@ -73,7 +88,7 @@ export async function unzip(bytes, { maxTotal = 64 * 1024 * 1024, wanted = () =>
   for (let k = 0; k < n; k++) {
     if (p + 46 > bytes.length || v.getUint32(p, true) !== 0x02014b50) throw new Error('zip');
     const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true);
-    const csize = v.getUint32(p + 20, true), usize = v.getUint32(p + 24, true);
+    const csize = v.getUint32(p + 20, true);
     const nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true);
     const lo = v.getUint32(p + 42, true);
     const name = dec.decode(bytes.subarray(p + 46, p + 46 + nl));
@@ -83,10 +98,13 @@ export async function unzip(bytes, { maxTotal = 64 * 1024 * 1024, wanted = () =>
     const start = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true);
     const raw = bytes.subarray(start, start + csize);
     if (raw.length !== csize) throw new Error('zip');
-    total += usize;
-    if (total > maxTotal) throw new Error('big');
-    if (method === 0) out.push({ name, data: raw.slice() });
-    else if (method === 8) out.push({ name, data: await inflate(raw) });
+    if (storeOnly && method !== 0) throw new Error('zip');
+    if (method !== 0 && method !== 8) continue;
+    const limit = Math.min(maxFile, maxTotal - total);
+    if (method === 0 && raw.length > limit) throw new Error('big');
+    const data = method === 0 ? raw.slice() : await inflate(raw, limit);
+    total += data.length;
+    out.push({ name, data });
   }
   return out;
 }
