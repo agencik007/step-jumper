@@ -5,6 +5,34 @@
 // Każdy język ma tyle samo punktów, w tej samej kolejności. Tylko to, co zauważy gracz – bez spraw deweloperskich.
 export const CHANGELOG = [
   {
+    v: '0.27.0', date: '2026-12-22',
+    pl: [
+      'MISJE: nowy przycisk na ekranie tytułowym (klawisz G). Zawsze masz trzy cele, od łatwych po bardzo trudne – razem 24. Postęp zobaczysz też w pauzie i po biegu.',
+      'Za ukończone misje dostajesz nowe smugi za bohaterem: śnieg, bąbelki, ogień, serca, tęczę i kometę. Wybierasz je na ekranie MISJE.',
+      'Znaczniki na wieży: w biegu mijasz linię TWÓJ SZCZYT i piętra, do których doszli rywale. Wyłączysz je w OPCJACH (Znaczniki na wieży).',
+    ],
+    en: [
+      'MISSIONS: a new button on the title screen (G key). You always have three goals, from easy to very hard – 24 in all. You also see your progress in the pause and after a run.',
+      'Completed missions give you new trails behind the hero: snow, bubbles, fire, hearts, a rainbow and a comet. Choose one on the MISSIONS screen.',
+      'Marks on the tower: during a run you pass the YOUR TOP line and the floors your rivals reached. Turn them off in OPTIONS (Marks on the tower).',
+    ],
+    de: [
+      'MISSIONEN: ein neuer Knopf auf dem Titelbildschirm (Taste G). Du hast immer drei Ziele, von leicht bis sehr schwer – insgesamt 24. Deinen Fortschritt siehst du auch in der Pause und nach dem Lauf.',
+      'Für geschaffte Missionen bekommst du neue Spuren hinter der Figur: Schnee, Blasen, Feuer, Herzen, Regenbogen und Komet. Du wählst sie auf dem Bildschirm MISSIONEN.',
+      'Marken am Turm: Im Lauf kommst du an der Linie DEIN GIPFEL und an den Etagen vorbei, die deine Rivalen erreicht haben. Ausschalten kannst du sie in den OPTIONEN (Marken am Turm).',
+    ],
+    fr: [
+      'MISSIONS : un nouveau bouton sur l’écran titre (touche G). Vous avez toujours trois objectifs, de facile à très difficile – 24 en tout. Votre progression s’affiche aussi en pause et après la partie.',
+      'Les missions accomplies vous donnent de nouvelles traînées derrière le héros : neige, bulles, feu, cœurs, arc-en-ciel et comète. Choisissez-les sur l’écran MISSIONS.',
+      'Repères sur la tour : en jeu, vous passez la ligne VOTRE SOMMET et les étages atteints par vos rivaux. Désactivez-les dans les OPTIONS (Repères sur la tour).',
+    ],
+    es: [
+      'MISIONES: un botón nuevo en la pantalla de título (tecla G). Siempre tienes tres objetivos, de fáciles a muy difíciles: 24 en total. También ves tu progreso en la pausa y tras la partida.',
+      'Por las misiones completadas recibes nuevas estelas tras el héroe: nieve, burbujas, fuego, corazones, arcoíris y cometa. Las eliges en la pantalla MISIONES.',
+      'Marcas en la torre: durante la partida pasas la línea TU CIMA y los pisos a los que llegaron tus rivales. Las desactivas en OPCIONES (Marcas en la torre).',
+    ],
+  },
+  {
     v: '0.26.0', date: '2026-12-03',
     pl: [
       'DUCH na WIEŻY DNIA: obok ciebie biegnie półprzezroczysta postać najlepszego dziś gracza, z nickiem i miejscem. Gdy to ty prowadzisz, widzisz gracza z miejsca 2.',

@@ -55,6 +55,7 @@ export function buildPages(g) {
     { k: 'online', type: 'row', label: () => t('set.online'), value: () => onOff(g.online.enabled), act: () => g.toggleOnline() },
     { k: 'feed', type: 'row', tip: 'set.feedTip', label: () => t('set.feed'), value: () => onOff(g.feedOn), act: () => g.toggleFeed() },
     { k: 'ghost', type: 'row', tip: 'set.ghostTip', label: () => t('set.ghost'), value: () => onOff(g.ghostOn), act: () => g.toggleGhost() },
+    { k: 'marks', type: 'row', tip: 'set.marksTip', label: () => t('set.marks'), value: () => onOff(g.marksOn), act: () => g.toggleMarks() },
     { k: 'resetAll', type: 'row', warn: true, ck: 'all', label: () => t(g.confirming('all') ? 'set.resetAllConfirm' : 'set.resetAll'),
       act: confirm('all', () => g.resetSettings()) },
     { k: 'delete', type: 'row', warn: true, ck: 'delete', label: () => t(g.confirming('delete') ? 'set.deleteConfirm' : 'set.delete'),

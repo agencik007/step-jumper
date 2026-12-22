@@ -24,6 +24,7 @@ export class Race {
     this.noTicket = false;               // serwer nie wydał biletu (brak sieci albo wyścig się skończył)
     this.pollT = -Infinity;              // ostatnie pobranie tabeli (czas gry, s)
     this.loading = false;
+    this.topFloor = 0;                   // moje najwyższe piętro w tym wyścigu (znacznik na wieży)
     this.started = false;                // pierwszy bieg już ruszył (komunikat START! tylko raz)
   }
 

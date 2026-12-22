@@ -1,4 +1,4 @@
-// Gra: maszyna stanów (tytuł / gra / pauza / koniec / ranking / opcje) i wszystko, co widać i słychać wokół symulacji.
+// Gra: maszyna stanów (tytuł / gra / pauza / koniec / ranking / opcje / misje) i wszystko, co widać i słychać wokół symulacji.
 // Reguły rozgrywki są w src/sim – tutaj tylko podajemy im wejście i reagujemy na zdarzenia.
 import {
   AXIS_MAX, DEFAULT_TUNE, H, HURRY_EVERY, HW, InputRecorder, MAX_HURRIES, LEFT, NARROW_MAX, RIGHT, SIM_VERSION, SLOW_TIME, STEP, createState, encodeInputs,
@@ -12,10 +12,13 @@ import { CHARS } from './characters.js';
 import { creatorOpen, openCreator } from './creator.js';
 import { drinkAt, drinkSay } from './drinks.js';
 import { bakeSkin, buildSkin, loadSkin, packBytes, previewPack, saveFromPack, sharePack } from './skins.js';
-import { FONT, MEDALS, NEON, PENCILS, STYLES, applyStyle, ctx, cycle, style, themeOf } from './gfx.js';
+import { FONT, MEDALS, NEON, STYLES, applyStyle, ctx, cycle, style, themeOf } from './gfx.js';
 import { KIND_NAMES, gpad } from './gamepad.js';
 import { HAPTIC_LEVELS, haptics } from './haptics.js';
 import { LANGS, detectLang, lang, setLang, t } from './i18n.js';
+import { MARK_MIN, rivalMarks } from './marks.js';
+import { Missions, missionText } from './missions.js';
+import { TRAILS, trailById, trailColor } from './trails.js';
 import {
   CONTROLS, DEAD_STEPS, JUMP_MODES, OPTS_DEFAULT, SENS_MAX, TILT_ZERO_MAX, binds, ctrl, hintMode, input, isTouch, loadBinds, opts, resetBinds, setBind, setControl, tilt, touchAxis,
 } from './input.js';
@@ -34,7 +37,7 @@ import { Race } from './race.js';
 import { reloadForUpdate, update } from './update.js';
 import { clamp, loadJSON, mod, rand, reduceMotion, saveJSON } from './util.js';
 
-const STORE = 'stepjumper.best.v1', PREFS = 'stepjumper.prefs.v1', WEEK = 'stepjumper.week.v1', DAILY = 'stepjumper.daily.v1';
+const STORE = 'stepjumper.best.v1', PREFS = 'stepjumper.prefs.v1', WEEK = 'stepjumper.week.v1', DAILY = 'stepjumper.daily.v1', MISSIONS = 'stepjumper.missions.v1';
 
 /** Tryb DEV: ?crown=1|2|3 w adresie zakłada koronę bez rankingu – do oglądania efektów nagrody. */
 const DEV_CROWN = import.meta.env.DEV ? clamp(Number(new URLSearchParams(location.search).get('crown')) | 0, 0, 3) || null : null;
@@ -48,6 +51,7 @@ const CHAR_ARM = 3;                      // s – „⬇ POSTAĆ”: tyle czeka 
 const BOARD_TTL = 30;                    // s – tyle samo serwer trzyma ranking w cache
 const RACE_CHECK = 15;                   // s – co tyle gra pyta serwer o wyścig w pokoju (gdy zaproszenie nie doszło na żywo)
 const DAILY_CHECK = 60;                  // s – co tyle na ekranie tytułowym gra dopełnia zapas biletów na wieżę dnia
+const MARK_TTL = 120;                    // s – tyle gra pamięta piętra rywali do znaczników na wieży
 const RACE_OVER_WAIT = 3;                // s – po końcu czasu ekran końca biegu, potem liczenie wyników
 /** Numer miejsca własnej postaci na ekranie tytułowym (za pięcioma wbudowanymi). */
 export const CUSTOM = CHARS.length;
@@ -127,10 +131,15 @@ export class Game {
     this.raceCutCombo = 0;               // i ile pięter trwającego combo zaliczył koniec czasu
     // WIEŻA DNIA: dzień wieży trwającego (albo właśnie skończonego) biegu, null – zwykły bieg; mój najlepszy wynik na niej
     this.daily = null;
-    this.dailyBest = loadJSON(DAILY, { day: null, score: 0 });
+    this.dailyBest = loadJSON(DAILY, { day: null, score: 0, floor: 0 });
     this.dailyBusy = false;              // czekamy na bilet
     this.dailyCheckT = -Infinity;
     this.ghostOn = prefs.ghost !== false; // OPCJE → Duch na wieży dnia
+    // MISJE (missions.js) i znaczniki na wieży (marks.js)
+    this.missions = new Missions(loadJSON(MISSIONS, {}));
+    this.trailSel = 0;                   // smuga pod kursorem na ekranie MISJE
+    this.marksOn = prefs.marks !== false; // OPCJE → Znaczniki na wieży
+    this.markCache = { key: null, at: 0, entries: [] };
     this.reset();
     this.state = 'title';
   }
@@ -145,7 +154,7 @@ export class Game {
     saveJSON(PREFS, {
       char: this.charIdx, style: this.styleIdx, control: ctrl.mode, tiltSens: tilt.sens, tiltZero: tilt.zero, sound: !sfx.muted, fxVol: sfx.fxVol, musicVol: sfx.musicVol,
       vibrate: haptics.level, lefty: this.lefty, lang: lang(), jumpMode: opts.jump, stickDead: opts.stickDead, padDead: opts.padDead,
-      pads: savedPads(), keys: binds.key, padKeys: binds.pad, keyNames: binds.names, access: { ...access }, power: power.mode, custom: this.customId, feed: this.feedOn, ghost: this.ghostOn,
+      pads: savedPads(), keys: binds.key, padKeys: binds.pad, keyNames: binds.names, access: { ...access }, power: power.mode, custom: this.customId, feed: this.feedOn, ghost: this.ghostOn, marks: this.marksOn,
     });
   }
 
@@ -243,6 +252,8 @@ export class Game {
   reset(seed = newSeed(), tune = this.tune) {
     this.sim = createState(seed, tune);
     this.ghost = null;                   // duch rywala (tylko wieża dnia; loadGhost)
+    this.marks = null;                   // znaczniki na wieży w tym biegu (loadMarks)
+    this.trailK = 0;                     // numer kolejnej drobinki smugi
     this.moveTick = null;                // krok, w którym mój bohater ruszył – od niego biegnie duch
     this.rec.reset();
     this.retuned = false;                // suwak ruszony w trakcie biegu – takiego biegu nie da się odtworzyć z zapisu
@@ -283,6 +294,7 @@ export class Game {
     // wieża z biletu rankingu (ziarno od serwera); bez biletu – losowa wieża i bieg poza rankingiem
     this.ticket = this.officialTune ? online.takeTicket() : null;
     this.reset(this.ticket ? this.ticket.seed : newSeed()); this.state = 'play';
+    this.beginRun();
     this.tier = this.crown;
     if (this.tier) this.say(t(`crown.${this.tier}`), t('crown.sub', { rank: this.tier }), 'gold', 2);
     sfx.music.reset();
@@ -303,10 +315,81 @@ export class Game {
     if (!ticket) return fail(online.outdated ? 'daily.outdated' : 'daily.offline');
     this.ticket = ticket; this.daily = ticket.day;
     this.reset(ticket.seed); this.state = 'play';
+    this.beginRun();
     this.tier = this.crown;
     this.say(t('daily.title'), fmtDay(ticket.day), 'gold', 2);
     sfx.music.reset();
     this.loadGhost(ticket.day);
+  }
+  /** Wspólny początek każdego mojego biegu (zwykłego, na wieży dnia, w wyścigu). */
+  beginRun() { this.missions.begin(); this.loadMarks(); }
+
+  // ── misje (missions.js) ──
+  openMissions() {
+    if (this.state !== 'title' || nickOpen() || creatorOpen() || roomOpen()) return;
+    sfx.pick();
+    this.state = 'missions';
+    this.trailSel = TRAILS.indexOf(trailById(this.missions.trail));
+  }
+  closeMissions() { sfx.pick(); this.toTitle(); }
+  /** Smuga na ekranie MISJE: abs – numer dotkniętej, inaczej krok ← →. Zdobyta od razu się zakłada. */
+  trailMove(d, abs = false) {
+    this.trailSel = abs ? d : mod(this.trailSel + d, TRAILS.length);
+    if (this.missions.pickTrail(TRAILS[this.trailSel].id)) this.saveMissions();
+    sfx.pick();
+  }
+  saveMissions() { saveJSON(MISSIONS, this.missions.data()); }
+  /** Zdarzenie mojego biegu: postęp misji, a po ukończeniu – pasek u góry ekranu (nie zasłania wieży) i nagroda. */
+  missionEvent(e) {
+    const ms = this.missions, fresh = ms.event(e, this.score);
+    if (!fresh.length) return;
+    fresh.forEach((m, i) => {
+      this.feedSay(t('mis.done', { text: missionText(m) }), 'gold', 3.6);
+      const tr = ms.reward(ms.done.size - fresh.length + 1 + i);
+      if (tr) this.feedSay(t('mis.trailNew', { name: t(`trail.${tr.id}`) }), 'mint', 3.6);
+    });
+    this.saveMissions();
+    sfx.combo(2); this.buzz(40);
+  }
+
+  // ── znaczniki na wieży: moje najwyższe piętro i piętra rywali (marks.js) ──
+  /** Moje piętro znane jest od razu, rywale dochodzą w tle – ich linie są wysoko, więc spóźniona odpowiedź nie przeszkadza. */
+  async loadMarks() {
+    if (!this.marksOn) return;
+    const race = this.race;
+    const own = race ? Math.max(race.topFloor, race.mine?.floor ?? 0) : this.daily ? this.dailyFloor() : this.best.floor;
+    const marks = this.marks = { own: own >= MARK_MIN ? own : 0, passed: false, rivals: [] };
+    if (race) {
+      marks.rivals = rivalMarks(race.table);
+      await race.refresh(this.t, 10);
+      marks.rivals = rivalMarks(race.table);
+      return;
+    }
+    const kind = this.daily ? 'tower' : 'week', key = `${kind}:${this.daily ?? ''}:${online.room?.name ?? ''}`, c = this.markCache;
+    if (c.key === key) marks.rivals = rivalMarks(c.entries);
+    if (!online.enabled || (c.key === key && this.t - c.at < MARK_TTL)) return;
+    const entries = await this.rivals(kind);
+    if (!entries) return;
+    this.markCache = { key, at: this.t, entries };
+    marks.rivals = rivalMarks(entries);
+  }
+  /** Rywale do znaczników: gracze z mojego pokoju, a bez pokoju (albo gdy nikt w nim nie grał) – podium i moi sąsiedzi z rankingu świata. */
+  async rivals(kind) {
+    if (online.room) {
+      const list = (await online.roomBoard(kind))?.top.entries ?? [];
+      if (list.some((e) => !e.me)) return list;
+    }
+    const [top, me] = await Promise.all([online.leaderboard(kind, 10), online.around(kind)]);
+    return top ? [...top.entries.slice(0, 3), ...(me?.entries ?? []), ...top.entries.slice(3)] : null;
+  }
+  toggleMarks() { this.marksOn = !this.marksOn; if (!this.marksOn) this.marks = null; this.savePrefs(); sfx.pick(); }
+  /** Lądowanie wyżej niż kiedykolwiek: raz w biegu pasek u góry ekranu. Na wieży dnia i w wyścigu linia to szczyt tylko z nich, więc bez paska. */
+  checkTop(floor) {
+    const mk = this.marks;
+    if (this.race || this.daily || !mk?.own || mk.passed || floor <= mk.own) return;
+    mk.passed = true;
+    this.feedSay(t('mark.top', { floor: fmt(mk.own) }), 'mint', 3);
+    sfx.combo(0);
   }
   // ── duch na wieży dnia: tor najlepszego dziś innego gracza ──
   /** Dociąga ducha w tle; jego położenie wynika z kroku mojego biegu, więc spóźniona odpowiedź niczego nie rozsynchronizuje. */
@@ -337,12 +420,15 @@ export class Game {
   }
   /** Mój najlepszy wynik na wieży danego dnia (0 – jeszcze nic). */
   dailyScore(day = this.daily) { return this.dailyBest.day === day ? this.dailyBest.score : 0; }
-  saveDailyBest(day, value) {
+  /** Moje najwyższe piętro na wieży danego dnia (z biegów na tym urządzeniu). */
+  dailyFloor(day = this.daily) { return this.dailyBest.day === day ? this.dailyBest.floor ?? 0 : 0; }
+  saveDailyBest(day, value, floor = 0) {
     if (day < (this.dailyBest.day ?? '')) return;           // spóźniona odpowiedź o wczorajszej wieży
-    this.dailyBest = { day, score: Math.max(this.dailyScore(day), value) };
+    this.dailyBest = { day, score: Math.max(this.dailyScore(day), value), floor: Math.max(this.dailyFloor(day), floor) };
     saveJSON(DAILY, this.dailyBest);
   }
   toTitle() {
+    this.saveMissions();                                 // bieg przerwany z pauzy też liczy się do misji
     this.daily = null;
     this.race = null;                                    // wyjście do menu = wyjście z wyścigu (wrócić można przyciskiem WYŚCIG)
     this.reset(); this.state = 'title';
@@ -469,6 +555,7 @@ export class Game {
     if (!ticket) { r.prefetch(); this.state = 'race'; this.racePage = 'lobby'; return; }
     this.ticket = ticket; this.raceCut = false;
     this.reset(ticket.seed); this.state = 'play';
+    this.beginRun();
     this.tier = this.crown;
     if (!r.started) { r.started = true; this.say(t('race.goMsg'), t('race.goSub', { min: r.info.minutes }), 'gold', 1.6); sfx.hurry(); }
     sfx.music.reset();
@@ -480,6 +567,7 @@ export class Game {
     this.raceCut = true;
     // ekran końca biegu sam mówi „KONIEC CZASU!” i ile pięter combo zaliczono (render.js – drawOver)
     this.raceCutCombo = events.find((e) => e.type === 'timeup')?.combo ?? 0;
+    for (const e of events) this.missionEvent(e);        // combo zaliczone na koniec czasu liczy się też do misji
     this.gameOver();
     if (this.raceCutCombo) sfx.combo(2);
   }
@@ -939,12 +1027,12 @@ export class Game {
     }
   }
   pause() {
-    if (this.state === 'play') this.state = 'pause';
+    if (this.state === 'play') { this.state = 'pause'; this.saveMissions(); }
     else if (this.state === 'replay' && this.replay) this.replay.playing = false;
   }
   togglePause() {
     if (this.state === 'replay') this.replayToggle();
-    else if (this.state === 'play') this.state = 'pause';
+    else if (this.state === 'play') this.pause();
     else if (this.state === 'pause') { this.state = 'play'; this.jumpLock = true; this.latch = false; }
   }
 
@@ -974,6 +1062,7 @@ export class Game {
       else if (inBox(x, y, UIBOX.news)) this.openNews();
       else if (inBox(x, y, UIBOX.rules)) this.openRules();
       else if (inBox(x, y, UIBOX.creator)) this.openCreator();
+      else if (inBox(x, y, UIBOX.missions)) this.openMissions();
       else if (online.enabled && inBox(x, y, UIBOX.daily)) this.startDaily();
       else if (update.available && inBox(x, y, UIBOX.update)) this.reloadGame();
       else if ((isTouch || ctrl.mode !== 'buttons') && inBox(x, y, UIBOX.ctrl)) this.openSettings('controls');
@@ -989,6 +1078,9 @@ export class Game {
       for (let i = 0; i < 3; i++) if (inBox(x, y, UIBOX.boardRow(i))) return this.boardReplay(i + 1);
       if (inBox(x, y, UIBOX.nick)) this.editNick();
       else if (inBox(x, y, UIBOX.back)) { sfx.pick(); this.toTitle(); }
+    } else if (this.state === 'missions') {
+      for (let i = 0; i < TRAILS.length; i++) if (inBox(x, y, UIBOX.misTrail(i))) return this.trailMove(i, true);
+      if (inBox(x, y, UIBOX.misBack)) this.closeMissions();
     } else if (this.state === 'recap') {
       for (let i = 0; i < 3; i++) {
         const b = UIBOX.podWatch(i), top = UIBOX.podBase - UIBOX.podH[i] - 80;   // przycisk albo sama postać na podium
@@ -1043,7 +1135,7 @@ export class Game {
     resetPads(); resetBinds('key'); resetBinds('pad'); setControl('buttons');
     loadAccess(null);
     sfx.muted = false; sfx.fxVol = sfx.musicVol = VOL_STEPS; sfx.applyVolume();
-    haptics.level = 2; this.setLefty(false); setPowerMode('auto'); this.feedOn = true; this.ghostOn = true;
+    haptics.level = 2; this.setLefty(false); setPowerMode('auto'); this.feedOn = true; this.ghostOn = true; this.marksOn = true;
     this.settings.note = 'set.resetAllDone';
     this.savePrefs(); sfx.pick();
   }
@@ -1055,9 +1147,11 @@ export class Game {
   }
 
   // ── cząsteczki ──
-  puff(x, y, n, { color = '#fff', sx = 120, sy = 80, up = 60, life = 0.4, size = 3, g = 300, star = false } = {}) {
+  puff(x, y, n, { color = '#fff', sx = 120, sy = 80, up = 60, life = 0.4, size = 3, g = 300, star = false, spark = false, shape = null, vx = 0, vy = 0 } = {}) {
     for (let i = 0; i < n; i++) {
-      this.parts.push({ x, y, vx: rand(-sx, sx), vy: rand(-sy, sy) - up, life: life * rand(0.6, 1.2), max: life, size: size * rand(0.6, 1.3), color, g, star, rot: rand(0, 7) });
+      this.parts.push({
+        x, y, vx: vx + rand(-sx, sx), vy: vy + rand(-sy, sy) - up, life: life * rand(0.6, 1.2), max: life, size: size * rand(0.6, 1.3), color, g, star, spark, shape, rot: rand(0, 7),
+      });
     }
   }
   dustColor(n) {
@@ -1071,7 +1165,9 @@ export class Game {
     // bieg z wyścigu i z wieży dnia nie jest rekordem gracza – jak w rankingu, liczy się tylko w swojej tabeli
     const own = !this.race && !this.daily;
     this.newBest = own && this.score > b.score && this.score > 0;
-    if (this.daily) this.saveDailyBest(this.daily, this.score);
+    if (this.daily) this.saveDailyBest(this.daily, this.score, s.maxFloor);
+    if (this.race) this.race.topFloor = Math.max(this.race.topFloor, s.maxFloor);
+    this.saveMissions();
     if (own) {
       b.score = Math.max(b.score, this.score);
       b.floor = Math.max(b.floor, s.maxFloor);
@@ -1255,7 +1351,13 @@ export class Game {
     this.events.length = 0;
     step(s, unpackAxis(packed), unpackJump(packed), this.events);
     if (this.moveTick === null && (h.x !== W / 2 || h.y !== 0)) this.moveTick = s.tick - 1;
-    for (const e of this.events) this.onEvent(e);
+    for (const e of this.events) {
+      if (this.state === 'play') {                       // tylko mój bieg, nie oglądana powtórka
+        this.missionEvent(e);
+        if (e.type === 'land') this.checkTop(e.floor);
+      }
+      this.onEvent(e);
+    }
 
     if (wasGrounded) fx.runPhase += Math.abs(h.vx) * dt * 0.085;
     if (s.rising) {                                      // wyrzut: płomień spod nóg
@@ -1269,9 +1371,15 @@ export class Game {
       fx.angle += dt * 15;
       this.trailT -= dt;
       if (this.trailT <= 0) {
-        this.trailT = 0.03;
-        const cols = style.world === 'sketch' ? PENCILS : ['#ffe066', '#7ef0e0', '#ff9ecb', '#ffffff'];
-        this.puff(h.x, h.y - 24, 1, { color: cols[Math.floor(Math.random() * cols.length)], sx: 40, sy: 40, up: 0, life: 0.5, size: 5, g: 120, star: true });
+        // smuga z ekranu MISJE; w powtórce zwykłe gwiazdki – smuga jest moja, a nie oglądanego gracza
+        const tr = this.state === 'replay' ? TRAILS[0] : trailById(this.missions.trail), drag = tr.drag ?? 0;
+        this.trailT = tr.every;
+        for (let i = 0; i < tr.n; i++) {
+          this.puff(h.x, h.y - 24, 1, {
+            color: trailColor(tr, this.trailK++, style.world === 'sketch'), sx: tr.sx, sy: tr.sy, up: tr.up, life: tr.life, size: tr.size, g: tr.g,
+            star: tr.shape === 'star', spark: tr.shape === 'spark', shape: tr.shape, vx: -h.vx * drag, vy: -h.vy * drag,
+          });
+        }
       }
     }
     fx.squash += (0 - fx.squash) * Math.min(1, 12 * dt);
@@ -1311,6 +1419,7 @@ export class Game {
       if (Math.abs(st.scrollTo - st.scroll) < 0.3) st.scroll = st.scrollTo;
     }
     else if (this.state === 'recap') { if (edge) this.closeRecap(); }
+    else if (this.state === 'missions') { if (edge) this.closeMissions(); }
     else if (this.state === 'replay') {
       const r = this.replay;
       if (edge) this.replayToggle();
