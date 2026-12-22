@@ -17,6 +17,8 @@ import { binds, ctrl, isTouch, keyLabel, opts, tilt } from './input.js';
 import {
   ARROW_W, CHAR_W, LIST, LIST_BACK, NOTE_FONT, PERIODS, SLIDER_STEPS, UIBOX, bindCell, charX, isTextPage, noteLine, rowBox, sliderBar, slotX,
 } from './layout.js';
+import { missionText } from './missions.js';
+import { TRAILS } from './trails.js';
 import { BUILD_TAG, VERSION, update } from './update.js';
 import { drawMenuBackdrop } from './backdrop.js';
 import { MATCH_GRACE_MS, MATCH_MINUTES, SCORINGS, live, online } from '../net';
@@ -36,8 +38,8 @@ export function render(g) {
     drawMessages(g);
     return;
   }
-  // menu (tytuł, RANKING, OPCJE): własne tło zamiast zatrzymanej sceny gry i HUD-u
-  const menu = g.state === 'title' || g.state === 'board' || g.state === 'settings';
+  // menu (tytuł, RANKING, OPCJE, MISJE): własne tło zamiast zatrzymanej sceny gry i HUD-u
+  const menu = ['title', 'board', 'settings', 'missions'].includes(g.state);
   const back = menu ? drawMenuBackdrop : drawWorld;
   if (style.pixel && access.fx) {                                  // świat w niskiej rozdzielczości, powiększany bez wygładzania
     const lw = W / style.pixel, lh = H / style.pixel;
@@ -68,6 +70,7 @@ export function render(g) {
   else if (g.state === 'settings') drawSettings(g);
   else if (g.state === 'replay') drawReplay(g);
   else if (g.state === 'recap') drawRecap(g);
+  else if (g.state === 'missions') drawMissions(g);
   else if (g.state === 'race') drawRace(g);
   drawMessages(g);
   drawFeed(g);
@@ -83,18 +86,12 @@ function drawWorld(g) {
   c.beginPath(); c.rect(LEFT, 0, FIELD, H); c.clip();
   drawBackdrop(g);
   c.translate(0, -camY);
+  drawMarks(g);                                      // pod piętrami: linie niczego nie zasłaniają
   for (let n = g.sim.lowN; n < g.sim.genN; n++) drawPlatform(g, floorAt(g.sim.seed, n));
   drawItems(g);
   for (const p of g.parts) {
     c.globalAlpha = clamp(p.life / p.max, 0, 1);
-    if (p.spark) {                                     // iskra: krótka smuga wzdłuż prędkości
-      c.strokeStyle = p.color; c.lineWidth = p.size; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045); c.stroke();
-      continue;
-    }
-    c.fillStyle = p.color;
-    if (p.star) { burst(p.x, p.y, p.size * 0.45, p.size, 4, p.rot); c.fill(); }
-    else { c.beginPath(); c.arc(p.x, p.y, p.size, 0, 7); c.fill(); }
+    drawPart(p);
   }
   c.globalAlpha = 1;
   const h = g.sim.hero;
@@ -115,6 +112,59 @@ function drawWorld(g) {
   danger.addColorStop(0, `rgba(${ui.dim},0)`); danger.addColorStop(1, `rgba(${ui.dim},.78)`);
   c.fillStyle = danger; c.fillRect(LEFT, H - 70, FIELD, 70);
   if (access.warn) drawDangerWarn(g);
+  c.restore();
+}
+
+/** Jedna drobinka: iskra (krótka smuga wzdłuż prędkości), gwiazdka, kółko (bąbelek), serce albo kropka. */
+function drawPart(p) {
+  const c = ctx, s = p.size;
+  if (p.spark) {
+    c.strokeStyle = p.color; c.lineWidth = s; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045); c.stroke();
+    return;
+  }
+  if (p.shape === 'ring') {
+    c.strokeStyle = p.color; c.lineWidth = Math.max(1, s * 0.3);
+    c.beginPath(); c.arc(p.x, p.y, s, 0, 7); c.stroke();
+    return;
+  }
+  c.fillStyle = p.color;
+  if (p.star) burst(p.x, p.y, s * 0.45, s, 4, p.rot);
+  else if (p.shape === 'heart') {
+    const { x, y } = p;
+    c.beginPath(); c.moveTo(x, y + s);
+    c.bezierCurveTo(x - s * 1.7, y - s * 0.1, x - s * 0.8, y - s * 1.3, x, y - s * 0.4);
+    c.bezierCurveTo(x + s * 0.8, y - s * 1.3, x + s * 1.7, y - s * 0.1, x, y + s);
+  } else { c.beginPath(); c.arc(p.x, p.y, s, 0, 7); }
+  c.fill();
+}
+
+// ── znaczniki na wieży (marks.js) ──
+/** Przerywane linie na wysokości mojego najwyższego piętra (podpis z lewej) i pięter rywali (z prawej). Minięte bledną. */
+function drawMarks(g) {
+  const mk = g.marks;
+  if (!mk) return;
+  const s = g.sim, visible = (n) => n >= s.lowN && n < s.genN;
+  for (const r of mk.rivals) {
+    if (!visible(r.floor)) continue;
+    const who = r.who[0].nick ?? t('board.player', { tag: r.who[0].tag });
+    drawMark(r.floor, r.who.length > 1 ? `${who} +${r.who.length - 1}` : who, ui.mint, true, s.maxFloor >= r.floor);
+  }
+  if (mk.own && visible(mk.own)) drawMark(mk.own, t('mark.me'), ui.gold, false, s.maxFloor > mk.own);
+}
+function drawMark(floor, label, color, right, passed) {
+  const c = ctx, y = -floor * GAP, k = style.pixel ? 1.8 : 1;   // w grubych pikselach podpis musi być większy i bez rastra w tle
+  c.save();
+  c.globalAlpha = passed ? 0.35 : 0.9;
+  c.strokeStyle = color; c.lineWidth = 2; c.setLineDash([8, 6]);
+  c.beginPath(); c.moveTo(LEFT, y + 1); c.lineTo(RIGHT, y + 1); c.stroke();
+  c.setLineDash([]);
+  const str = `${label} · ${fmt(floor)}`;
+  c.font = `700 ${fontSize(10 * k)}px ${FONT}`;
+  const w = Math.min(200 * k, c.measureText(str).width + 14), h = 16 * k, x = right ? RIGHT - w - 5 : LEFT + 5;
+  c.fillStyle = style.pixel ? '#000' : ui.panel; rr(x, y - h - 4, w, h, h / 2); c.fill();
+  c.lineWidth = 1.2 * k; c.stroke();
+  text(str, x + w / 2, y - h / 2 - 3.5, { size: 10 * k, color: style.pixel ? '#fff' : color, sw: 0, weight: 700, maxW: w - 10 });
   c.restore();
 }
 
@@ -915,6 +965,7 @@ function drawTitle(g) {
   button(UIBOX.rules, hm === 'keys' ? `${t('title.rules')} · H` : t('title.rules'), { size: 11, glyph: hm === 'pad' ? BTN.LT : null });
   button(UIBOX.creator, hm === 'keys' ? `${t('title.creator')} · K` : t('title.creator'), { size: 11, glyph: hm === 'pad' ? BTN.RT : null });
   if (g.online.enabled) drawDailyButton(g, hm);
+  drawMissionsButton(g, hm);
   text(`v${VERSION}${BUILD_TAG}`, 10, H - 12, { size: 10, color: ui.label, sw: 3, weight: 700, align: 'left' });   // wersja gry w lewym dolnym rogu
   if (update.available) drawUpdateButton(time, hm);
   drawRoomPanel(g);
@@ -1009,6 +1060,79 @@ function drawDailyButton(g, hm) {
   text(`⏱ ${fmtHours(periodEnd('tower', now) - now)}`, cx, b.y + 32, { size: 10, color: ui.btnText, sw: 0, maxW: b.w - 8 });
 }
 
+/** MISJE: pod WIEŻĄ DNIA, z liczbą ukończonych. */
+function drawMissionsButton(g, hm) {
+  const b = UIBOX.missions, cx = b.x + b.w / 2, ms = g.missions;
+  ctx.fillStyle = ui.panel; rr(b.x, b.y, b.w, b.h, 9); ctx.fill();
+  ctx.strokeStyle = ui.line; ctx.lineWidth = 1.5; ctx.stroke();
+  const gw = hm === 'pad' ? padGlyph(BTN.L3, b.x + 6, b.y + 15, 15) + 3 : 0;
+  text(hm === 'keys' ? `${t('title.missions')} · G` : t('title.missions'), cx + gw / 2, b.y + 15, { size: 11, color: ui.hint, sw: 0, maxW: b.w - 14 - gw });
+  bar(b.x + 10, b.y + 27, b.w - 60, 6, ms.done.size / ms.total, ui.gold);
+  text(`${ms.done.size}/${ms.total}`, b.x + b.w - 8, b.y + 30.5, { size: 10, color: ui.gold, sw: 0, align: 'right', maxW: 36 });
+}
+
+/** Pasek postępu (f: 0…1). */
+function bar(x, y, w, h, f, color) {
+  ctx.fillStyle = ui.meterBg; rr(x, y, w, h, h / 2); ctx.fill();
+  if (f > 0) { ctx.fillStyle = color; rr(x, y, Math.max(h, w * Math.min(1, f)), h, h / 2); ctx.fill(); }
+}
+
+/** Misje trwającego biegu (pauza, koniec biegu): treść i postęp, ukończone z ✓. */
+function drawRunMissions(g, y0) {
+  const ms = g.missions;
+  if (!ms.slots.length) return;
+  text(t('mis.over'), 152, y0, { size: 10, color: ui.gold, sw: 3, align: 'right', maxW: 130 });
+  ms.slots.forEach((m, i) => {
+    const done = ms.done.has(m.id), y = y0 + i * 16, color = done ? ui.gold : ui.hint;
+    text(missionText(m), 162, y, { size: 11, color, sw: 3, weight: 700, align: 'left', maxW: 300 });
+    text(done ? '✓' : `${fmt(ms.runProgress(m))} / ${fmt(m.n)}`, 540, y, { size: 11, color, sw: 3, weight: 700, align: 'right', maxW: 72 });
+  });
+}
+
+/** Ekran MISJE: trzy trwające misje z paskami postępu i smugi do wyboru. */
+function drawMissions(g) {
+  const c = ctx, ms = g.missions, list = ms.active, hm = g.hint;
+  dim(0.35);
+  text(t('title.missions'), W / 2, 34, { size: 38, color: ui.gold, sw: 7, maxW: 440 });
+  text(t('mis.count', { done: ms.done.size, all: ms.total }), W / 2, 66, { size: 12, color: ui.hint, sw: 3, maxW: 440 });
+  list.forEach((m, i) => {
+    const b = UIBOX.misCard(i), v = ms.progress(m);
+    panel(b.x, b.y, b.w, b.h);
+    text(missionText(m), b.x + 18, b.y + 21, { size: 14, sw: 0, weight: 700, align: 'left', maxW: b.w - 36 });
+    bar(b.x + 18, b.y + 37, b.w - 136, 10, v / m.n, ui.mint);
+    text(`${fmt(v)} / ${fmt(m.n)}`, b.x + b.w - 18, b.y + 42.5, { size: 12, color: ui.mint, sw: 0, align: 'right', maxW: 92 });
+  });
+  if (!list.length) { const b = UIBOX.misCard(1); text(t('mis.allDone'), W / 2, b.y + b.h / 2, { size: 22, color: ui.gold, sw: 5, maxW: 430 }); }
+
+  text(t('mis.trails'), W / 2, 292, { size: 11, color: ui.label, sw: 3, maxW: 430 });
+  TRAILS.forEach((tr, i) => {
+    const b = UIBOX.misTrail(i), open = ms.unlocked(tr.id), on = tr.id === ms.trail, cx = b.x + b.w / 2;
+    c.fillStyle = ui.panel; rr(b.x, b.y, b.w, b.h, 9); c.fill();
+    if (on) { c.fillStyle = ui.sel; c.fill(); }
+    c.strokeStyle = i === g.trailSel ? ui.gold : ui.line; c.lineWidth = i === g.trailSel ? 2.5 : 1.5; c.stroke();
+    c.save(); c.globalAlpha = open ? 1 : 0.35;
+    drawTrailIcon(tr, cx, b.y + (open ? b.h / 2 : 19), g.t);
+    c.restore();
+    if (!open) text(`${ms.done.size}/${tr.need}`, cx, b.y + 41, { size: 10, color: ui.label, sw: 0, maxW: b.w - 6 });
+    else if (on) text('✓', b.x + b.w - 9, b.y + 10, { size: 11, color: ui.gold, sw: 0 });
+  });
+  const tr = TRAILS[g.trailSel], name = t(`trail.${tr.id}`);
+  text(ms.unlocked(tr.id) ? t('mis.on', { name }) : t('mis.lock', { name, n: tr.need }), W / 2, 374, { size: 12, color: ui.note, sw: 3, weight: 700, maxW: 440 });
+  if (reduceMotion) text(t('mis.still'), W / 2, 392, { size: 11, color: ui.warn, sw: 3, weight: 700, maxW: 440 });
+  button(UIBOX.misBack, t(hm === 'keys' ? 'board.backKey' : 'board.back'), { size: 12, glyph: hm === 'pad' ? BTN.B : null });
+}
+
+/** Kilka drobinek smugi po skosie – podgląd na ekranie MISJE; płynie, o ile nie ma ograniczenia ruchu. */
+function drawTrailIcon(tr, x, y, time) {
+  const cols = style.world === 'sketch' ? tr.paper : tr.colors, flow = reduceMotion ? 0 : (time * 0.6) % 1;
+  c4.forEach((_, i) => {
+    const k = (i + flow) / c4.length;                    // 0 – przy bohaterze, 1 – koniec smugi
+    const p = { x: x + 14 - k * 28, y: y - 9 + k * 18, vx: 110, vy: -80, size: tr.size * (1.05 - k * 0.6), color: cols[i % cols.length], star: tr.shape === 'star', spark: tr.shape === 'spark', shape: tr.shape, rot: i };
+    drawPart(p);
+  });
+}
+const c4 = [0, 1, 2, 3, 4];
+
 /** PRZEŁADUJ: pulsujący złoty przycisk pod RANKINGIEM, a pod nim wersja czekająca na serwerze. */
 function drawUpdateButton(time, hm) {
   const c = ctx, b = UIBOX.update, glow = reduceMotion ? 0.6 : 0.5 + 0.5 * Math.sin(time * 4);
@@ -1034,6 +1158,7 @@ function drawPause(g) {
   if (hm === 'keys') text(t('pause.menu'), W / 2, 284, { size: 13, color: ui.label, sw: 4, maxW: 430 });
   button(UIBOX.pmenu, t(g.race ? 'race.leave' : 'pause.menuBtn'), { size: 13 });
   if (g.race) text(t('race.pauseNote'), W / 2, 372, { size: 13, color: ui.warn, sw: 4, maxW: 430 });
+  drawRunMissions(g, 402);
 }
 
 function drawOver(g) {
@@ -1080,7 +1205,8 @@ function drawOver(g) {
     if (g.raceOpen) {                                     // w pokoju trwa wyścig – można dołączyć prosto stąd
       const m = g.raceInvite, label = t('race.joinOver', { time: fmtClock(m.endsAt - online.serverNow()) });
       button(UIBOX.overRace, g.hint === 'keys' ? `${label} · V` : label, { accent: true, size: 12, glyph: g.hint === 'pad' ? BTN.X : null });
-    }
+      if (g.missions.runDone) text(t('mis.overDone', { n: g.missions.runDone }), W / 2, 463, { size: 12, color: ui.gold, sw: 3, maxW: 440 });
+    } else drawRunMissions(g, 432);
   }
   c.restore();
 }

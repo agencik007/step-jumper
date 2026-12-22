@@ -15,6 +15,7 @@ export const UIBOX = {
   rules: { x: 10, y: 78, w: 92, h: 28 },                  // ZASADY GRY
   creator: { x: 10, y: 112, w: 92, h: 28 },               // KREATOR postaci
   daily: { x: 10, y: 150, w: 92, h: 44 },                 // WIEŻA DNIA: nazwa i czas do nowej wieży
+  missions: { x: 10, y: 200, w: 92, h: 44 },              // MISJE: nazwa i ile ukończonych
   update: { x: 538, y: 44, w: 92, h: 38 },                // PRZEŁADUJ – tylko gdy na serwerze jest nowa wersja
   live: { x: 538, y: 90, w: 92 },                         // pokój znajomych: DOŁĄCZ / UTWÓRZ albo kto gra i OPUŚĆ (game.roomPanel)
   // ranking
@@ -39,6 +40,10 @@ export const UIBOX = {
   raceScore: (i) => ({ x: 148 + i * 176, y: 232, w: 168, h: 36 }),
   raceGo: { x: 200, y: 334, w: 240, h: 38 }, raceBack: { x: 240, y: 392, w: 160, h: 28 },
   raceAgain: { x: 160, y: 418, w: 150, h: 32 }, raceMenu: { x: 330, y: 418, w: 150, h: 32 },
+  // MISJE: trzy karty, smugi (trails.js) i WRÓĆ
+  misCard: (i) => ({ x: 110, y: 82 + i * 66, w: 420, h: 60 }),
+  misTrail: (i) => ({ x: 114 + i * 60, y: 306, w: 52, h: 52 }),
+  misBack: { x: 240, y: 428, w: 160, h: 30 },
   overRace: { x: 180, y: 420, w: 280, h: 28 },             // koniec biegu: DOŁĄCZ DO WYŚCIGU, gdy w pokoju trwa wyścig
 };
 /** Zakładki rankingu; wieża dnia ma jedną zakładkę z przełącznikiem DZIŚ / WCZORAJ. */

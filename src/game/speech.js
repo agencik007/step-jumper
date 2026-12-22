@@ -12,6 +12,8 @@ import { STYLES } from './gfx.js';
 import { fmt, fmtDay, fmtLeft, fmtWhen, periodEnd } from './format.js';
 import { lang, t } from './i18n.js';
 import { binds, ctrl, keyLabel } from './input.js';
+import { missionText } from './missions.js';
+import { TRAILS } from './trails.js';
 import { boardEmpty, boardEnds, netLine } from './render.js';
 import { update } from './update.js';
 import { MATCH_GRACE_MS, live, online } from '../net';
@@ -117,15 +119,24 @@ export function itemSpeech(g, it) {
   }
 }
 
+/** Misje słowami; value – skąd wziąć postęp (cały czas albo tylko ten bieg). */
+const missionRows = (list, value) => list.map((m) => t('sr.mission', { text: missionText(m), v: fmt(value(m)), n: fmt(m.n) })).join('; ');
+
 /** Opis bieżącego ekranu jako części [klucz, tekst]. */
 function describe(g) {
   const s = g.state;
   if (s === 'title') {
     return [['screen', t('sr.title')], ['char', charLine(g)], ['map', mapLine(g)],
       ['daily', g.online.enabled ? t('sr.daily') : ''],
+      ['missions', t('sr.missions', { done: g.missions.done.size, all: g.missions.total })],
       ['update', update.available ? t('sr.update', { v: update.available }) : ''], ['live', roomLine(g)]];
   }
   const ghost = ['ghost', g.ghost ? t('sr.ghost', { name: g.ghostName, rank: g.ghost.rank, score: fmt(g.ghost.score) }) : ''];
+  if (s === 'missions') {
+    const ms = g.missions, tr = TRAILS[g.trailSel], name2 = t(`trail.${tr.id}`);
+    return [['screen', `${t('title.missions')}. ${t('mis.count', { done: ms.done.size, all: ms.total })}. ${missionRows(ms.active, (m) => ms.progress(m)) || t('mis.allDone')}. ${t('sr.misKeys')}`],
+      ['trail', ms.unlocked(tr.id) ? t('mis.on', { name: name2 }) : t('mis.lock', { name: name2, n: tr.need })]];
+  }
   if (s === 'play') return [['screen', t('sr.play')], ghost];
   if (s === 'pause') return [['screen', `${t('pause.title')}. ${t('pause.resume', { key: binds.key.pause.filter(Boolean).map(keyLabel).join(' / ') || '—' })}. ${t('pause.menu')}`]];
   if (s === 'over' && g.race) {
@@ -142,6 +153,7 @@ function describe(g) {
       ['screen', `${g.daily ? `${t('daily.title')}, ${fmtDay(g.daily)}. ` : ''}${t('sr.over', { score: fmt(g.score), floor: fmt(sim.maxFloor), combo: sim.bestCombo, best: fmt(best) })}${g.newBest ? ` ${t('sr.newBest')}` : ''} ${t('sr.again')}`],
       ['net', netLine(g.net)?.[0] ?? ''],
       ['race', g.raceOpen ? t('sr.raceOpenOver', { min: g.raceInvite.minutes }) : ''],
+      ['missions', missionRows(g.missions.slots, (m) => g.missions.runProgress(m))],
     ];
   }
   if (s === 'race') return describeRace(g);

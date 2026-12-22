@@ -70,6 +70,13 @@ Zręcznościówka: wspinaczka po wieży, w której wysokość skoku zależy od r
   - **testy E2E** (Playwright, `tests/e2e/`, `npm run e2e`): sześć trybów dotyku na emulowanym telefonie, układ leworęczny,
     własny układ przycisków i KREATOR postaci (wczytanie 12 klatek, zapis, eksport i ponowny import ZIP). Uruchamiają własny serwer deweloperski na porcie 5174 i nie łączą się z rankingiem online.
 - Ekran NOWOŚCI rysuje sam tekst na jednolitym tle, bez mapy i efektów pod spodem.
+- **MISJE** (przycisk pod WIEŻĄ DNIA, klawisz **G**, L3 na padzie; `src/game/missions.js`): 24 cele, naraz trwają trzy
+  pierwsze nieukończone, następna wchodzi od kolejnego biegu. Postęp liczony ze zdarzeń symulacji (`SimEvent`) w każdym
+  własnym biegu i trzymany w `localStorage` – serwer o misjach nic nie wie. Nagrody to smugi za bohaterem
+  (`src/game/trails.js`), czysto wizualne. Id misji są zapisane u graczy: nie zmieniaj ich, nowe dopisuj na końcu listy.
+- **Znaczniki na wieży** (`src/game/marks.js`): przerywane linie na moim najwyższym piętrze i na piętrach rywali – z pokoju
+  znajomych, a bez pokoju z rankingu TYDZIEŃ (podium i sąsiedzi); na wieży dnia i w wyścigu z ich tabel. Przełącznik:
+  OPCJE → Znaczniki na wieży.
 - **ZASADY GRY** (przycisk pod NOWOŚCIAMI, klawisz **H**, LT na padzie; `src/game/rules.js`): dokładny opis mechaniki –
   cel, bieg i skok, piętra, wynik, combo, przedmioty, ranking. Teksty w `strings.js` (klucze `rules.*`), liczby w nich
   ({zmienne}) idą wprost ze stałych symulacji, a `tests/rules.test.ts` pilnuje twierdzeń zapisanych w tekście wprost

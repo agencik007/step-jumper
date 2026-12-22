@@ -373,7 +373,7 @@ function handlePad(p, B) {
   if (dir !== navHeld) { navHeld = dir; nav = dir; navNext = now + NAV_DELAY; }
   else if (dir && now >= navNext) { nav = dir; navNext = now + NAV_REPEAT; }
   const A = edge(BTN.A), Bk = edge(BTN.B), X = edge(BTN.X), Y = edge(BTN.Y);
-  const START = edge(BTN.START), SEL = edge(BTN.SELECT), LB = edge(BTN.LB), RB = edge(BTN.RB), LT = edge(BTN.LT), RT = edge(BTN.RT);
+  const START = edge(BTN.START), SEL = edge(BTN.SELECT), LB = edge(BTN.LB), RB = edge(BTN.RB), LT = edge(BTN.LT), RT = edge(BTN.RT), L3 = edge(BTN.L3);
 
   switch (s) {
     case 'title':
@@ -387,6 +387,7 @@ function handlePad(p, B) {
       else if (LT) game.openRules();
       else if (RT) game.openCreator();
       else if (RB) game.reloadGame();
+      else if (L3) game.openMissions();
       else if (Bk) game.raceButton();                     // pokój znajomych: WYŚCIG (dołącz albo załóż)
       break;
     case 'race':
@@ -418,6 +419,10 @@ function handlePad(p, B) {
       else if (X) game.boardLoadChar();
       else if (Y) game.boardScopeToggle();
       else if (Bk) { sfx.pick(); game.toTitle(); }
+      break;
+    case 'missions':
+      if (nav === 'left' || nav === 'right') game.trailMove(nav === 'left' ? -1 : 1);
+      if (A || Bk || START) game.closeMissions();
       break;
     case 'recap':
       if (nav === 'left' || nav === 'right') game.recapMove(nav === 'left' ? -1 : 1);
@@ -473,7 +478,7 @@ function onKey(e) {
     return;
   }
   sfx.unlock();
-  const code = e.code, act = keyAct(code), free = !act;   // klawisz bez akcji może być skrótem (R, O, N, H, U, T, F, M)
+  const code = e.code, act = keyAct(code), free = !act;   // klawisz bez akcji może być skrótem (R, O, N, H, G, U, T, F, M)
   const left = code === 'ArrowLeft' || act === 'left', right = code === 'ArrowRight' || act === 'right';
   const up = code === 'ArrowUp' || (code === 'KeyW' && (free || act === 'jump'));
   const dn = code === 'ArrowDown' || (code === 'KeyS' && free);
@@ -491,6 +496,7 @@ function onKey(e) {
     if (free && code === 'KeyK') { game.openCreator(); return; }
     if (free && code === 'KeyU') { game.reloadGame(); return; }
     if (free && code === 'KeyE') { game.startDaily(); return; }       // WIEŻA DNIA
+    if (free && code === 'KeyG') { game.openMissions(); return; }     // MISJE
     // pokój znajomych: J – dołącz, C – utwórz (poza pokojem), L – opuść (w pokoju, dwa razy)
     if (free && code === 'KeyJ') { game.openRoomForm('join'); return; }
     if (free && code === 'KeyC') { game.openRoomForm('create'); return; }
@@ -511,6 +517,9 @@ function onKey(e) {
     if (free && code === 'KeyL') { game.boardLoadChar(); return; }
     if (free && code === 'KeyG') { game.boardScopeToggle(); return; }     // WSZYSCY / POKÓJ (tylko w pokoju)
     if (/^(Digit|Numpad)[123]$/.test(code)) { game.boardReplay(Number(code.slice(-1))); return; }
+  } else if (s === 'missions') {
+    if (left || right) { game.trailMove(left ? -1 : 1); return; }
+    if (code === 'Escape') { game.closeMissions(); return; }
   } else if (s === 'recap') {
     if (/^(Digit|Numpad)[123]$/.test(code)) { game.recapReplay(Number(code.slice(-1))); return; }
     if (left || right) { game.recapMove(left ? -1 : 1); return; }
@@ -610,6 +619,7 @@ export function initInput(theGame) {
       if (act === 'jump') { input.edge = true; if (game.state === 'play') holdJump(); }
       else if (game.state === 'title') game.pick('char', act === 'left' ? -1 : 1);
       else if (game.state === 'board') game.boardTab(act === 'left' ? -1 : 1);
+      else if (game.state === 'missions') game.trailMove(act === 'left' ? -1 : 1);
       else if (game.state === 'replay') game.replaySpeed(act === 'left' ? -1 : 1);
     });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, () => set(false));
