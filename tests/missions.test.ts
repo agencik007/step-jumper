@@ -30,6 +30,7 @@ describe('lista misji', () => {
   test('każda misja i każda smuga ma tekst w każdym języku', () => {
     for (const [code, dict] of Object.entries(STRINGS) as [string, Record<string, string>][]) {
       for (const m of list) expect(dict[`mis.${m.kind}`], `${code} mis.${m.kind}`).toContain('{n}');
+      for (const m of list) expect(dict[`misHud.${m.kind}`], `${code} misHud.${m.kind}`).toBeTruthy();
       for (const tr of TRAILS) expect(dict[`trail.${tr.id}`], `${code} trail.${tr.id}`).toBeTruthy();
     }
   });
@@ -120,6 +121,14 @@ describe('postęp', () => {
     }
     expect([s.hurries, m.run.tempo]).toEqual([MAX_HURRIES, s.level]);
     expect(done).toContain('tempo6');
+  });
+
+  test('trwające combo widać w postępie od razu, ale misja kończy się dopiero, gdy zostanie zaliczone', () => {
+    const m = new Missions(), combo7 = list[1], floor25 = list[0];
+    expect([m.runProgress(combo7, 5), m.runProgress(combo7, 30), m.runProgress(floor25, 30)]).toEqual([5, 7, 0]);
+    expect(m.done.size).toBe(0);
+    expect(m.runProgress(combo7)).toBe(0);                     // combo przepadło
+    expect(feed(m, combo(8))).toEqual(['combo7']);
   });
 
   test('po ukończeniu wszystkich nic już nie trwa', () => {

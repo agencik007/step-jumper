@@ -658,9 +658,11 @@ const pl = {
   'set.marksTip': 'Linie na wieży: twoje najwyższe piętro i piętra, do których doszli rywale.',
   'rules.floors.4': 'Linie na wieży: TWÓJ SZCZYT to twoje najwyższe piętro (na WIEŻY DNIA – z tego dnia, w WYŚCIGU – z tego wyścigu), a linie z nickami to piętra, do których rywale doszli w swoich najlepszych biegach – z twojego pokoju znajomych albo z rankingu TYDZIEŃ, a na WIEŻY DNIA i w WYŚCIGU z ich tabel. Zaczynają się od {markMin}. piętra; wyłączysz je w OPCJACH (Znaczniki na wieży).',
   'rules.missions': 'MISJE',
-  'rules.missions.1': 'MISJE (przycisk na ekranie tytułowym, klawisz G): naraz trwają {misActive}, od najłatwiejszych, a wszystkich jest {misAll}. Gdy którąś ukończysz, następna wchodzi od kolejnego biegu.',
+  'rules.missions.1': 'MISJE (przycisk na ekranie tytułowym, klawisz G): naraz trwają {misActive}, od najłatwiejszych, a wszystkich jest {misAll}. Gdy którąś ukończysz, następna wchodzi od kolejnego biegu. W biegu ich postęp widać w prawej kolumnie, pod wynikiem.',
   'rules.missions.2': 'Misje „łącznie” zbierają postęp przez wiele biegów, pozostałe trzeba zrobić w jednym. Liczą się wszystkie twoje biegi: zwykłe, na WIEŻY DNIA i w WYŚCIGU, także poza rankingiem. Postęp jest zapisany na tym urządzeniu.',
   'rules.missions.3': 'Za ukończone misje dostajesz nowe smugi – drobinki za bohaterem przy mocnym skoku. To tylko wygląd: smuga nie zmienia skoku ani wyniku, a inni gracze jej nie widzą.',
+  'misHud.floor': 'Piętro', 'misHud.combo': 'Combo', 'misHud.boosts': 'Piwo i wódka', 'misHud.bounces': 'Ściany', 'misHud.climb': 'Piętra razem',
+  'misHud.dry': 'Bez piwa', 'misHud.score': 'Punkty', 'misHud.jumps': 'Skoki {jump}+', 'misHud.tempo': 'Tempo', 'misHud.combos': 'Combo {combo}+',
 };
 
 const en = {
@@ -1317,9 +1319,11 @@ const en = {
   'set.marksTip': 'Lines on the tower: your highest floor and the floors your rivals reached.',
   'rules.floors.4': 'Lines on the tower: YOUR TOP is your highest floor (on the DAILY TOWER – of that day, in a RACE – of that race), and lines with nicknames are the floors rivals reached in their best runs – from your friends’ room or the WEEK ranking, and on the DAILY TOWER and in a RACE from their own tables. They start at floor {markMin}; turn them off in OPTIONS (Marks on the tower).',
   'rules.missions': 'MISSIONS',
-  'rules.missions.1': 'MISSIONS (a button on the title screen, G key): {misActive} are active at a time, starting with the easiest, and there are {misAll} in all. When you complete one, the next comes in with your next run.',
+  'rules.missions.1': 'MISSIONS (a button on the title screen, G key): {misActive} are active at a time, starting with the easiest, and there are {misAll} in all. When you complete one, the next comes in with your next run. During a run you see their progress in the right column, below the score.',
   'rules.missions.2': 'Missions that say “in total” collect progress over many runs, the others have to be done in a single run. All your runs count: regular ones, on the DAILY TOWER and in a RACE, also outside the ranking. Progress is saved on this device.',
   'rules.missions.3': 'Completed missions give you new trails – particles behind the hero during a strong jump. They are only looks: a trail does not change the jump or the score, and other players don’t see it.',
+  'misHud.floor': 'Floor', 'misHud.combo': 'Combo', 'misHud.boosts': 'Beer & vodka', 'misHud.bounces': 'Walls', 'misHud.climb': 'Total floors',
+  'misHud.dry': 'No beer', 'misHud.score': 'Points', 'misHud.jumps': 'Jumps {jump}+', 'misHud.tempo': 'Speed', 'misHud.combos': 'Combos {combo}+',
 };
 
 const de = {
@@ -1976,9 +1980,11 @@ const de = {
   'set.marksTip': 'Linien am Turm: deine höchste Etage und die Etagen, die deine Rivalen erreicht haben.',
   'rules.floors.4': 'Linien am Turm: DEIN GIPFEL ist deine höchste Etage (im TAGESTURM – die des Tages, im RENNEN – die des Rennens), Linien mit Nicks sind die Etagen, die Rivalen in ihren besten Läufen erreicht haben – aus deinem Raum oder aus der Rangliste WOCHE, im TAGESTURM und im RENNEN aus deren Tabellen. Sie beginnen ab Etage {markMin}; ausschalten kannst du sie in den OPTIONEN (Marken am Turm).',
   'rules.missions': 'MISSIONEN',
-  'rules.missions.1': 'MISSIONEN (Knopf auf dem Titelbildschirm, Taste G): {misActive} laufen gleichzeitig, die leichtesten zuerst, insgesamt gibt es {misAll}. Hast du eine geschafft, kommt die nächste mit deinem nächsten Lauf.',
+  'rules.missions.1': 'MISSIONEN (Knopf auf dem Titelbildschirm, Taste G): {misActive} laufen gleichzeitig, die leichtesten zuerst, insgesamt gibt es {misAll}. Hast du eine geschafft, kommt die nächste mit deinem nächsten Lauf. Im Lauf siehst du ihren Fortschritt in der rechten Spalte, unter den Punkten.',
   'rules.missions.2': 'Missionen mit „insgesamt“ sammeln Fortschritt über viele Läufe, die anderen musst du in einem einzigen Lauf schaffen. Alle deine Läufe zählen: normale, im TAGESTURM und im RENNEN, auch außerhalb der Rangliste. Der Fortschritt wird auf diesem Gerät gespeichert.',
   'rules.missions.3': 'Für geschaffte Missionen bekommst du neue Spuren – Teilchen hinter der Figur bei einem starken Sprung. Das ist nur Aussehen: Eine Spur ändert weder Sprung noch Punkte, und andere sehen sie nicht.',
+  'misHud.floor': 'Etage', 'misHud.combo': 'Combo', 'misHud.boosts': 'Bier & Wodka', 'misHud.bounces': 'Wände', 'misHud.climb': 'Etagen gesamt',
+  'misHud.dry': 'Ohne Bier', 'misHud.score': 'Punkte', 'misHud.jumps': 'Sprünge {jump}+', 'misHud.tempo': 'Tempo', 'misHud.combos': 'Combos {combo}+',
 };
 
 const fr = {
@@ -2635,9 +2641,11 @@ const fr = {
   'set.marksTip': 'Des lignes sur la tour : votre étage le plus haut et ceux atteints par vos rivaux.',
   'rules.floors.4': 'Lignes sur la tour : VOTRE SOMMET est votre étage le plus haut (sur la TOUR DU JOUR – celui du jour, en COURSE – celui de la course), et les lignes avec pseudos sont les étages atteints par vos rivaux dans leurs meilleures parties – ceux de votre salon d’amis ou du classement SEMAINE et, sur la TOUR DU JOUR et en COURSE, ceux de leurs tableaux. Elles commencent à l’étage {markMin} ; désactivez-les dans les OPTIONS (Repères sur la tour).',
   'rules.missions': 'MISSIONS',
-  'rules.missions.1': 'MISSIONS (bouton sur l’écran titre, touche G) : {misActive} sont en cours à la fois, des plus faciles aux plus dures, et il y en a {misAll} en tout. Quand vous en accomplissez une, la suivante arrive avec votre prochaine partie.',
+  'rules.missions.1': 'MISSIONS (bouton sur l’écran titre, touche G) : {misActive} sont en cours à la fois, des plus faciles aux plus dures, et il y en a {misAll} en tout. Quand vous en accomplissez une, la suivante arrive avec votre prochaine partie. En jeu, leur progression s’affiche dans la colonne de droite, sous le score.',
   'rules.missions.2': 'Les missions « au total » progressent sur plusieurs parties, les autres se font en une seule. Toutes vos parties comptent : normales, sur la TOUR DU JOUR et en COURSE, même hors classement. La progression est enregistrée sur cet appareil.',
   'rules.missions.3': 'Les missions accomplies vous donnent de nouvelles traînées – des particules derrière le héros lors d’un saut puissant. C’est purement visuel : une traînée ne change ni le saut ni le score, et les autres joueurs ne la voient pas.',
+  'misHud.floor': 'Étage', 'misHud.combo': 'Combo', 'misHud.boosts': 'Bière et vodka', 'misHud.bounces': 'Murs', 'misHud.climb': 'Étages au total',
+  'misHud.dry': 'Sans bière', 'misHud.score': 'Points', 'misHud.jumps': 'Sauts {jump}+', 'misHud.tempo': 'Vitesse', 'misHud.combos': 'Combos {combo}+',
 };
 
 const es = {
@@ -3294,9 +3302,11 @@ const es = {
   'set.marksTip': 'Líneas en la torre: tu piso más alto y los pisos a los que llegaron tus rivales.',
   'rules.floors.4': 'Líneas en la torre: TU CIMA es tu piso más alto (en la TORRE DEL DÍA, el de ese día; en la CARRERA, el de esa carrera) y las líneas con apodos son los pisos a los que llegaron tus rivales en sus mejores partidas: los de tu sala de amigos o los del ranking SEMANA y, en la TORRE DEL DÍA y en la CARRERA, los de sus tablas. Empiezan en el piso {markMin}; las desactivas en OPCIONES (Marcas en la torre).',
   'rules.missions': 'MISIONES',
-  'rules.missions.1': 'MISIONES (botón de la pantalla de título, tecla G): hay {misActive} activas a la vez, de la más fácil a la más difícil, y {misAll} en total. Cuando completas una, la siguiente llega con tu próxima partida.',
+  'rules.missions.1': 'MISIONES (botón de la pantalla de título, tecla G): hay {misActive} activas a la vez, de la más fácil a la más difícil, y {misAll} en total. Cuando completas una, la siguiente llega con tu próxima partida. Durante la partida ves su progreso en la columna derecha, debajo de la puntuación.',
   'rules.missions.2': 'Las misiones «en total» suman progreso en muchas partidas; las demás hay que hacerlas en una sola. Cuentan todas tus partidas: las normales, las de la TORRE DEL DÍA y las de la CARRERA, también fuera del ranking. El progreso se guarda en este dispositivo.',
   'rules.missions.3': 'Por las misiones completadas recibes estelas nuevas: partículas tras el héroe en un salto fuerte. Es solo aspecto: la estela no cambia el salto ni la puntuación, y los demás no la ven.',
+  'misHud.floor': 'Piso', 'misHud.combo': 'Combo', 'misHud.boosts': 'Cerveza y vodka', 'misHud.bounces': 'Paredes', 'misHud.climb': 'Pisos en total',
+  'misHud.dry': 'Sin cerveza', 'misHud.score': 'Puntos', 'misHud.jumps': 'Saltos {jump}+', 'misHud.tempo': 'Ritmo', 'misHud.combos': 'Combos {combo}+',
 };
 
 export const STRINGS = { pl, en, de, fr, es };

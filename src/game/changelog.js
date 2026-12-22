@@ -5,6 +5,24 @@
 // Każdy język ma tyle samo punktów, w tej samej kolejności. Tylko to, co zauważy gracz – bez spraw deweloperskich.
 export const CHANGELOG = [
   {
+    v: '0.28.0', date: '2026-12-22',
+    pl: [
+      'Trwające misje widzisz teraz w trakcie biegu: w prawej kolumnie, pod wynikiem, z postępem na żywo.',
+    ],
+    en: [
+      'You now see your active missions during a run: in the right column, below the score, with live progress.',
+    ],
+    de: [
+      'Deine laufenden Missionen siehst du jetzt im Lauf: in der rechten Spalte, unter den Punkten, mit dem aktuellen Fortschritt.',
+    ],
+    fr: [
+      'Vos missions en cours s’affichent maintenant pendant la partie : dans la colonne de droite, sous le score, avec la progression en direct.',
+    ],
+    es: [
+      'Ahora ves tus misiones activas durante la partida: en la columna derecha, debajo de la puntuación, con el progreso al momento.',
+    ],
+  },
+  {
     v: '0.27.0', date: '2026-12-22',
     pl: [
       'MISJE: nowy przycisk na ekranie tytułowym (klawisz G). Zawsze masz trzy cele, od łatwych po bardzo trudne – razem 24. Postęp zobaczysz też w pauzie i po biegu.',
