@@ -71,7 +71,8 @@ Zręcznościówka: wspinaczka po wieży, w której wysokość skoku zależy od r
     własny układ przycisków i KREATOR postaci (wczytanie 12 klatek, zapis, eksport i ponowny import ZIP). Uruchamiają własny serwer deweloperski na porcie 5174 i nie łączą się z rankingiem online.
 - Ekran NOWOŚCI rysuje sam tekst na jednolitym tle, bez mapy i efektów pod spodem.
 - **MISJE** (przycisk pod WIEŻĄ DNIA, klawisz **G**, L3 na padzie; `src/game/missions.js`): 24 cele, naraz trwają trzy
-  pierwsze nieukończone, następna wchodzi od kolejnego biegu. Postęp liczony ze zdarzeń symulacji (`SimEvent`) w każdym
+  pierwsze nieukończone, następna wchodzi od kolejnego biegu. W biegu widać je w prawej kolumnie pod wynikiem.
+  Postęp liczony ze zdarzeń symulacji (`SimEvent`) w każdym
   własnym biegu i trzymany w `localStorage` – serwer o misjach nic nie wie. Nagrody to smugi za bohaterem
   (`src/game/trails.js`), czysto wizualne. Id misji są zapisane u graczy: nie zmieniaj ich, nowe dopisuj na końcu listy.
 - **Znaczniki na wieży** (`src/game/marks.js`): przerywane linie na moim najwyższym piętrze i na piętrach rywali – z pokoju

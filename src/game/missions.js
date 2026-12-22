@@ -31,6 +31,9 @@ export const MISSIONS = [
 /** Treść misji w bieżącym języku. */
 export const missionText = (m) => t(`mis.${m.kind}`, { n: fmt(m.n), jump: JUMP_FLOORS, combo: COMBO_FLOORS });
 
+/** Krótka nazwa misji do prawej kolumny w biegu (cel jest obok, w postępie). */
+export const missionShort = (m) => t(`misHud.${m.kind}`, { jump: JUMP_FLOORS, combo: COMBO_FLOORS });
+
 const emptyRun = () => ({ floor: 0, combo: 0, boosts: 0, bounces: 0, climb: 0, dry: 0, score: 0, jumps: 0, tempo: 0, combos: 0 });
 const count = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 
@@ -70,8 +73,14 @@ export class Missions {
   }
   /** Ile misji ukończono w tym biegu. */
   get runDone() { return this.slots.filter((m) => this.done.has(m.id)).length; }
-  /** Postęp misji w tym biegu: w jednym biegu – od zera, sumy – razem z tym, co uzbierane wcześniej. */
-  runProgress(m) { return this.done.has(m.id) ? m.n : Math.min(m.n, this.value(m)); }
+  /**
+   * Postęp misji w tym biegu: w jednym biegu – od zera, sumy – razem z tym, co uzbierane wcześniej. combo – piętra
+   * trwającego combo: misja „combo” pokazuje je na bieżąco, choć ukończy się dopiero, gdy combo zostanie zaliczone.
+   */
+  runProgress(m, combo = 0) {
+    if (this.done.has(m.id)) return m.n;
+    return Math.min(m.n, m.kind === 'combo' ? Math.max(this.run.combo, combo) : this.value(m));
+  }
   value(m) { return (SUMS.has(m.kind) ? this.base[m.id] : 0) + this.run[m.kind]; }
 
   /** Zdarzenie symulacji i wynik po nim; zwraca misje ukończone właśnie teraz. */

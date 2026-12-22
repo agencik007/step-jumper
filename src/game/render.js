@@ -17,7 +17,7 @@ import { binds, ctrl, isTouch, keyLabel, opts, tilt } from './input.js';
 import {
   ARROW_W, CHAR_W, LIST, LIST_BACK, NOTE_FONT, PERIODS, SLIDER_STEPS, UIBOX, bindCell, charX, isTextPage, noteLine, rowBox, sliderBar, slotX,
 } from './layout.js';
-import { missionText } from './missions.js';
+import { missionShort, missionText } from './missions.js';
 import { TRAILS } from './trails.js';
 import { BUILD_TAG, VERSION, update } from './update.js';
 import { drawMenuBackdrop } from './backdrop.js';
@@ -268,6 +268,7 @@ function drawGhostCard(g) {
   text(g.ghostName, rx, y + 91, { size: 11, color: ui.text, sw: 0, weight: 800, maxW: w - 6 });
   text(`#${gh.rank} · ${fmt(gh.score)}`, rx, y + 105, { size: 10, color: ui.gold, sw: 0, weight: 700, maxW: w - 6 });
   text(g.ghostHero ? t('ghost.floor', { floor: fmt(Math.round(-g.ghostHero.y / GAP)) }) : t('ghost.done'), rx, y + 118, { size: 9, color: ui.label, sw: 0, maxW: w - 6 });
+  return y + 126;
 }
 
 // ── nagrody najlepszej trójki ──
@@ -638,10 +639,12 @@ function drawHud(g) {
     text(`▲ ${t('hud.autoJump')}`, cx, 462.5, { size: 10, color: ui.gold, sw: 0, maxW: 68 });
   }
 
-  if (g.race && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) drawRaceHud(g);
-  if (g.daily && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) drawDailyHud(g);
-  if (g.ghost && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) drawGhostCard(g);
+  let free = 196;                                      // pierwsze wolne miejsce w prawej kolumnie pod wynikiem
+  if (g.race && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) free = drawRaceHud(g) + 6;
+  if (g.daily && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) free = drawDailyHud(g) + 6;
+  if (g.ghost && (g.state === 'play' || g.state === 'pause' || g.state === 'over')) free = drawGhostCard(g) + 6;
   if (g.ghost && (g.state === 'play' || g.state === 'pause')) drawGhostMarker(g);
+  if (g.state === 'play') drawMissionsHud(g, free);    // w pauzie i na koniec biegu jest pełna lista (drawRunMissions)
 
   // wskaźnik przechyłu: kropka pokazuje, jak mocno i w którą stronę gra „czyta” telefon
   if (tilt.active && g.state === 'play') {
@@ -661,6 +664,7 @@ function drawDailyHud(g) {
   ctx.strokeStyle = ui.gold; ctx.lineWidth = 1.5; ctx.stroke();
   text(t('daily.title'), rx, y + 14, { size: 10, color: ui.gold, sw: 0, weight: 700, maxW: w - 8 });
   text(fmtDay(g.daily), rx, y + 31, { size: 10, color: ui.text, sw: 0, maxW: w - 8 });
+  return y + 44;
 }
 
 /** WYŚCIG w biegu: zegar do końca wyścigu i tabela (trójka + ja) w prawej kolumnie, pod wynikiem. */
@@ -677,6 +681,24 @@ function drawRaceHud(g) {
     const ry = y + 54 + i * 26, col = e.me ? ui.gold : ui.text;
     text(`${e.place}. ${e.nick ?? t('board.player', { tag: e.tag })}`, x + 5, ry, { size: 9, color: col, sw: 0, weight: 700, align: 'left', maxW: w - 8 });
     text(fmt(e.score), x + w - 5, ry + 12, { size: 11, color: e.me ? ui.gold : ui.mint, sw: 0, align: 'right', maxW: w - 8 });
+  });
+  return y + h;
+}
+
+/** Trwające misje w biegu: krótka nazwa i pasek z postępem, od wysokości y do dołu prawej kolumny. */
+function drawMissionsHud(g, y) {
+  const ms = g.missions, list = ms.slots, x = RIGHT + 9, w = WALL - 18, rx = x + w / 2;
+  if (!list.length) return;
+  // duża karta, gdy jest na nią miejsce; zwarta pod duchem na wieży dnia i pod pełną tabelą wyścigu
+  const room = H - 5 - y, big = room >= 24 + 44 * list.length, top = big ? 24 : 14;
+  const row = big ? 44 : Math.min(34, (room - top) / list.length), size = big ? 11 : 9;
+  ctx.fillStyle = ui.panel; rr(x, y, w, top + row * list.length, 10); ctx.fill();
+  text(t('title.missions'), rx, y + (big ? 13 : 8), { size: big ? 10 : 9, color: ui.gold, sw: 0, weight: 700, maxW: w - 8 });
+  list.forEach((m, i) => {
+    const done = ms.done.has(m.id), v = ms.runProgress(m, g.sim.combo.floors), ry = y + top + i * row, color = done ? ui.gold : ui.mint;
+    text(missionShort(m), x + 6, ry + (big ? 6 : 5), { size, color: done ? ui.gold : ui.text, sw: 0, weight: 700, align: 'left', maxW: w - 12 });
+    text(done ? '✓' : `${fmt(v)}/${fmt(m.n)}`, x + w - 6, ry + (big ? 21 : 16), { size, color, sw: 0, align: 'right', maxW: w - 12 });
+    bar(x + 6, ry + (big ? 30 : 21.5), w - 12, big ? 5 : 2.5, v / m.n, color);
   });
 }
 
@@ -1085,7 +1107,7 @@ function drawRunMissions(g, y0) {
   ms.slots.forEach((m, i) => {
     const done = ms.done.has(m.id), y = y0 + i * 16, color = done ? ui.gold : ui.hint;
     text(missionText(m), 162, y, { size: 11, color, sw: 3, weight: 700, align: 'left', maxW: 300 });
-    text(done ? '✓' : `${fmt(ms.runProgress(m))} / ${fmt(m.n)}`, 540, y, { size: 11, color, sw: 3, weight: 700, align: 'right', maxW: 72 });
+    text(done ? '✓' : `${fmt(ms.runProgress(m, g.state === 'pause' ? g.sim.combo.floors : 0))} / ${fmt(m.n)}`, 540, y, { size: 11, color, sw: 3, weight: 700, align: 'right', maxW: 72 });
   });
 }
 
